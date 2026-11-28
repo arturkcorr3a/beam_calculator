@@ -10,6 +10,7 @@ from src.pavement_elements.pillar import Pillar
 from src.reinforcement.stirrups import Stirrups
 
 if TYPE_CHECKING:
+    from src.checkers.deformation_check_result import DeformationCheckResult
     from src.pavement_elements.continuous_beam import ContinuousBeam
     from src.pavement_elements.slab import Slab
     from src.reinforcement.skin_reinforcement import SkinReinforcement
@@ -42,6 +43,12 @@ class Span:
     skin_reinforcement: SkinReinforcement | None = field(
         default=None, init=False
     )  # None when the beam is too low to need it
+    deflection_check: DeformationCheckResult | None = field(
+        default=None, init=False
+    )  # ELS-DEF verification at the span's design point of greatest long-term deflection
+    deflection_position: float | None = field(
+        default=None, init=False
+    )  # cm, position of that point along the beam
     load_components: list[LoadComponent] = field(
         default_factory=list[LoadComponent], init=False
     )

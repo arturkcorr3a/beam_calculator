@@ -1,4 +1,4 @@
-"""The beam report: geometry, loads, analysis, design and consumption."""
+"""The beam report: geometry, loads, analysis, design, deflection and consumption."""
 
 from PySide6.QtCore import QRectF
 from PySide6.QtGui import QPainter
@@ -22,6 +22,7 @@ from pavement_ui.presentation.results.beam.diagram_layout import (
 from pavement_ui.presentation.results.beam.diagram_painter import paint_diagram
 from pavement_ui.presentation.text.option_labels import OptionKind, label
 from pavement_ui.presentation.text.strings import report as s
+from pavement_ui.presentation.text.strings import results as r
 
 _GEOMETRY_HEIGHT_MM = 55.0
 _ELEVATION_WIDTH_MM = 125.0
@@ -160,6 +161,44 @@ def _write_analysis(builder: ReportBuilder, result: BeamResult) -> None:
     builder.figure(_diagram(result, DiagramKind.MOMENT), _DIAGRAM_MM, s.FIG_MOMENT)
 
 
+def _write_deflection(builder: ReportBuilder, result: BeamResult) -> None:
+    rows = [
+        [
+            span_name(span),
+            fmt_number(check.position_m, 2),
+            fmt_number(check.ms_knm, 2),
+            fmt_number(check.mr_knm, 2),
+            s.STAGE_II if check.cracked else s.STAGE_I,
+            fmt_number(check.inertia_eq_cm4, 0),
+            fmt_number(check.immediate_cm, 2),
+            fmt_number(check.long_term_cm, 2),
+            fmt_number(check.limit_cm, 2),
+            r.PASSES if check.passes else r.FAILS,
+        ]
+        for span in result.spans
+        if (check := span.deflection) is not None
+    ]
+    if not rows:
+        return
+    builder.heading(s.BEAM_DEFLECTION, 2)
+    builder.paragraph(s.DEFLECTION_TEXT, muted=True)
+    builder.table(
+        [
+            s.COL_SPAN,
+            s.COL_X,
+            s.COL_MS,
+            s.COL_MR,
+            s.COL_STAGE,
+            s.COL_INERTIA,
+            s.COL_IMMEDIATE,
+            s.COL_LONG_TERM,
+            s.COL_LIMIT,
+            s.COL_VERDICT,
+        ],
+        rows,
+    )
+
+
 def _write_consumption(builder: ReportBuilder, quantity: BeamQuantity) -> None:
     builder.heading(s.CONSUMPTION, 2)
     builder.paragraph(s.CONSUMPTION_TEXT, muted=True)
@@ -191,6 +230,7 @@ def write_beam_report(
     _write_loads(builder, result)
     _write_analysis(builder, result)
     write_design(builder, result, materials)
+    _write_deflection(builder, result)
     if quantity is not None:
         _write_consumption(builder, quantity)
 
