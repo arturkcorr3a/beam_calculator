@@ -3,7 +3,7 @@
 from typing import cast
 
 from pavement_ui.core.engine.keys import m_from_cm
-from pavement_ui.core.engine.readers.bar_reader import read_bars
+from pavement_ui.core.engine.readers.bar_reader import read_bars, read_clamps
 from pavement_ui.core.engine.readers.design_point_reader import read_point
 from pavement_ui.core.engine.readers.diagram_sampler import sample
 from pavement_ui.core.engine.readers.drawing_reader import read_drawing, report_config
@@ -145,6 +145,7 @@ def read_beam(
         outline=outline,
         section=section,
         bars=read_bars(beam.detailing) if beam.detailing is not None else (),
+        clamps=read_clamps(beam.detailing) if beam.detailing is not None else (),
         sheet=_sheet(beam, name, sheet_number, sheet_total),
         height_raises=tuple(
             HeightRaiseInfo(raise_.from_height, raise_.to_height, raise_.reason)

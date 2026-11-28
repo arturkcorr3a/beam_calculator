@@ -1,6 +1,6 @@
-"""Section 4.6 of the beam report: the longitudinal bars, mark by mark."""
+"""Section 4.7 of the beam report: the longitudinal bars and clamps, mark by mark."""
 
-from pavement_ui.core.results.beam_design import BarEntry
+from pavement_ui.core.results.beam_design import BarEntry, ClampEntry
 from pavement_ui.presentation.formatting.numbers import fmt_length_cm, fmt_number
 from pavement_ui.presentation.formatting.reinforcement import fmt_bar_diameter
 from pavement_ui.presentation.report.report_builder import ReportBuilder
@@ -44,8 +44,45 @@ def _row(bar: BarEntry) -> list[str]:
     ]
 
 
-def write_bars(builder: ReportBuilder, bars: tuple[BarEntry, ...]) -> None:
-    """Append the table of the beam's longitudinal bar runs and skin bars; nothing before detailing"""
+def _clamp_row(clamps: ClampEntry) -> list[str]:
+    return [
+        clamps.mark,
+        f"{clamps.quantity}{f.PHI}{fmt_bar_diameter(clamps.diameter_mm)}",
+        s.FACE_BOTTOM if clamps.bottom else s.FACE_TOP,
+        s.LEFT if clamps.left else s.RIGHT,
+        fmt_number(clamps.bend_m, 2),
+        fmt_number(clamps.leg_cm, 1),
+        fmt_number(clamps.width_cm, 1),
+        fmt_number(clamps.total_length_cm, 1),
+    ]
+
+
+def _write_clamps(builder: ReportBuilder, clamps: tuple[ClampEntry, ...]) -> None:
+    if not clamps:
+        return
+    builder.paragraph(s.CLAMP_TABLE_TEXT, muted=True)
+    builder.table(
+        [
+            s.COL_MARK,
+            s.COL_CLAMPS,
+            s.COL_FACE,
+            s.COL_END,
+            s.COL_BEND,
+            s.COL_LEG,
+            s.COL_WIDTH,
+            s.COL_CUT,
+        ],
+        [_clamp_row(item) for item in clamps],
+        left_columns=4,
+    )
+
+
+def write_bars(
+    builder: ReportBuilder,
+    bars: tuple[BarEntry, ...],
+    clamps: tuple[ClampEntry, ...],
+) -> None:
+    """Append the tables of the beam's longitudinal bar runs and skin bars, then of its clamps; nothing before detailing"""
     if not bars:
         return
     builder.heading(s.BARS, 3)
@@ -64,3 +101,4 @@ def write_bars(builder: ReportBuilder, bars: tuple[BarEntry, ...]) -> None:
         [_row(bar) for bar in bars],
         left_columns=3,
     )
+    _write_clamps(builder, clamps)

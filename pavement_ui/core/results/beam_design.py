@@ -3,6 +3,8 @@
 from dataclasses import dataclass
 from enum import Enum
 
+from pavement_ui.core.results.reinforcement import ClampSpec
+
 
 class LoadSource(Enum):
     """Where a span load comes from"""
@@ -96,6 +98,8 @@ class AnchorageEntry:
         left: Whether the bars are anchored towards the left.
         lb_cm: Basic anchorage length l_b (cm).
         lb_nec_cm: Necessary anchorage length l_b,nec (cm).
+        hooked: Whether the bars end in a hook on that side.
+        clamps: Clamps completing the anchorage on that side; None without them.
 
     References:
         ABNT NBR 6118:2026 — Sections 9.4.2.4 and 9.4.2.5
@@ -105,6 +109,35 @@ class AnchorageEntry:
     left: bool
     lb_cm: float
     lb_nec_cm: float
+    hooked: bool = False
+    clamps: ClampSpec | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class ClampEntry:
+    """One set of identical clamps of the detailed beam
+
+    Attributes:
+        mark: Bar mark (N1, N2, …).
+        quantity: Number of clamps.
+        diameter_mm: Clamp bar diameter (mm).
+        bottom: Whether the clamps anchor bottom bars.
+        left: Whether the clamps anchor the bars' left end; otherwise the right.
+        bend_m: Position of the U's bend, from the beam start (m).
+        leg_cm: Length of each leg (cm).
+        width_cm: Width of the U (cm).
+        total_length_cm: Cut length of one clamp (cm).
+    """
+
+    mark: str
+    quantity: int
+    diameter_mm: float
+    bottom: bool
+    left: bool
+    bend_m: float
+    leg_cm: float
+    width_cm: float
+    total_length_cm: float
 
 
 @dataclass(frozen=True, slots=True)
