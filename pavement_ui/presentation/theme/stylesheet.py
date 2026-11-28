@@ -124,6 +124,15 @@ QToolButton[variant="primary"] {{
 QToolButton[variant="destructive"] {{
     color: {t.ERROR};
 }}
+QToolButton:disabled, QToolButton[variant="primary"]:disabled,
+QToolButton[variant="destructive"]:disabled {{
+    background: transparent;
+    border-color: transparent;
+    color: {t.TEXT_DISABLED};
+}}
+QMenu::item:disabled {{
+    color: {t.TEXT_DISABLED};
+}}
 QLabel#hint {{
     color: {t.TEXT_MUTED};
 }}

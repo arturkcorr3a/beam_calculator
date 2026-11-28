@@ -79,15 +79,22 @@ def icon(name: IconName, color: str = tokens.TEXT) -> QIcon:
         color: Stroke color (hex), usually a token.
 
     Returns:
-        The icon, cached per name and color.
+        The icon, cached per name and color; disabled, it is stroked in
+        ``tokens.TEXT_DISABLED``.
     """
-    renderer = QSvgRenderer(QByteArray(_svg(name, color)))
     result = QIcon()
+    _add_pixmaps(result, name, color, QIcon.Mode.Normal)
+    _add_pixmaps(result, name, tokens.TEXT_DISABLED, QIcon.Mode.Disabled)
+    return result
+
+
+def _add_pixmaps(result: QIcon, name: IconName, color: str, mode: QIcon.Mode) -> None:
+    """Add the icon's pixmaps for mode, one per usual size, stroked with color"""
+    renderer = QSvgRenderer(QByteArray(_svg(name, color)))
     for size in _PIXMAP_SIZES_PX:
         pixmap = QPixmap(size, size)
         pixmap.fill(Qt.GlobalColor.transparent)
         painter = QPainter(pixmap)
         renderer.render(painter, QRectF(0, 0, size, size))
         painter.end()
-        result.addPixmap(pixmap)
-    return result
+        result.addPixmap(pixmap, mode)

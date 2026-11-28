@@ -27,7 +27,8 @@ class ResultWindows:
 
     After each finished design the open windows show the new results; a detail
     whose element no longer exists is closed. Without results (failed design,
-    new or opened project) every results window is closed.
+    new or opened project, edited pavement or settings) every results window is
+    closed.
     """
 
     def __init__(
@@ -48,6 +49,8 @@ class ResultWindows:
         self._slabs: dict[str, SlabDetailWindow] = {}
         self._drawings: dict[str, DrawingWindow] = {}
         bridge.design_finished.connect(self._on_design_finished)
+        bridge.records_changed.connect(self._close_if_stale)
+        bridge.config_changed.connect(self._close_if_stale)
 
     def _file_name(self) -> str:
         path = self._session.current_path
@@ -132,6 +135,11 @@ class ResultWindows:
             self.close_all()
             return
         self._refresh(success)
+
+    def _close_if_stale(self) -> None:
+        """Close every results window once a change has discarded the results"""
+        if self._session.last_success is None:
+            self.close_all()
 
     def _refresh(self, success: DesignSuccess) -> None:
         if self._summary is not None:
