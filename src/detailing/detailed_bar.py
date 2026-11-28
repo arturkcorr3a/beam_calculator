@@ -31,7 +31,7 @@ class DetailedBar:
         right_hook: Geometry of the right hook, or None without one.
         left_hook_length: Extra cut length of the left hook, zero without one (cm).
         right_hook_length: Extra cut length of the right hook, zero without one (cm).
-        source_positions: Interest points the bars were designed at, left to right (cm); two or more after a merge, none for construction bars.
+        source_positions: Interest points the bars were designed at, left to right (cm); two or more after a merge, none for construction bars; a piece of a split run keeps only those within it, maybe none.
         good_adherence: Whether the bars sit in the good bond zone.
         area_ratio: Required over provided steel area of the source reinforcement, used to size laps.
         mark: Bar mark (N1, N2, …), None until marks are assigned.

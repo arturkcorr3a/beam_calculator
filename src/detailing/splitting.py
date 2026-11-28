@@ -75,7 +75,7 @@ def split_long_bars(detailing: DetailingBeam) -> None:
 def _split(detailing: DetailingBeam, bars: list[DetailedBar], index: int) -> None:
     """Cut the bar run at ``bars[index]`` into the fewest pieces of at most 12 m, from left to right
 
-    The number of pieces is the smallest that fits the run with the longest lap (α_0t = 2.0) between pieces. Each lap starts at a whole centimeter, inside the window that keeps the current piece within 12 m and leaves room for the rest in the remaining pieces. Within the window, the lap goes where the bars' face is least tensioned at the lap's center (the rightmost on a tie), skipping positions that splice too many bars in one section (Table 9.3). The first piece keeps the left hook and the last one the right hook.
+    The number of pieces is the smallest that fits the run with the longest lap (α_0t = 2.0) between pieces. Each lap starts at a whole centimeter, inside the window that keeps the current piece within 12 m and leaves room for the rest in the remaining pieces. Within the window, the lap goes where the bars' face is least tensioned at the lap's center (the rightmost on a tie), skipping positions that splice too many bars in one section (Table 9.3). The first piece keeps the left hook and the last one the right hook. Each piece keeps only the interest points within it, so a piece may keep none.
 
     The run is replaced by its pieces in ``bars`` as the laps are placed, so each lap counts the ones before it.
 
@@ -126,10 +126,12 @@ def _split(detailing: DetailingBeam, bars: list[DetailedBar], index: int) -> Non
         lap_start, lap = _splice_position(
             detailing, analysis, bars, rest, round_up(low), round_down(high), longest
         )
-        piece = replace(
-            rest, end=lap_start + lap, right_hook=None, right_hook_length=0.0
+        piece = _keep_sources(
+            replace(rest, end=lap_start + lap, right_hook=None, right_hook_length=0.0)
         )
-        rest = replace(rest, start=lap_start, left_hook=None, left_hook_length=0.0)
+        rest = _keep_sources(
+            replace(rest, start=lap_start, left_hook=None, left_hook_length=0.0)
+        )
         pieces.append(piece)
         bars[index : index + 1] = [piece, rest]
         index += 1
@@ -149,6 +151,16 @@ def _split(detailing: DetailingBeam, bars: list[DetailedBar], index: int) -> Non
     log_operation(
         f"Split {face} layer {bar.layer_index} {bar.quantity}φ{bar.diameter_mm:g} [{bar.start:g}–{bar.end:g}] ({bar.total_length:g} cm) into "
         + ", ".join(f"[{p.start:g}–{p.end:g}]" for p in pieces)
+    )
+
+
+def _keep_sources(bar: DetailedBar) -> DetailedBar:
+    """Return a copy of a piece of a run with only the interest points within it"""
+    return replace(
+        bar,
+        source_positions=tuple(
+            x for x in bar.source_positions if bar.start <= x <= bar.end
+        ),
     )
 
 

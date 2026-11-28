@@ -172,6 +172,27 @@ class TestPieces:
         )
 
 
+class TestSourcePositions:
+    """Each piece keeps only the interest points within it."""
+
+    def test_merged_run_pieces_keep_their_own_point(self) -> None:
+        merged = replace(_bar(1600), source_positions=(331.48, 1268.52))
+        beam = _beam(merged)
+        split_long_bars(beam)
+        assert _extents(beam) == [(0, 1200), (1133, 1600)], "Two lapped pieces"
+        assert [bar.source_positions for bar in beam.bars] == [
+            (331.48,),
+            (1268.52,),
+        ], "Each piece keeps the point of its own span"
+
+    def test_piece_without_point_keeps_none(self) -> None:
+        beam = _beam(_bar(1300))
+        split_long_bars(beam)
+        assert [bar.source_positions for bar in beam.bars] == [(650,), ()], (
+            "The point at 650 cm lies only in the first piece"
+        )
+
+
 class TestSplicePosition:
     """The lap goes where its face is least tensioned."""
 
