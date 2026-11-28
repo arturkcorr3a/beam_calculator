@@ -4,6 +4,7 @@ from pavement_ui.core.results.beam_design import AnchorageEntry
 from pavement_ui.core.results.beam_result import BeamResult
 from pavement_ui.core.results.materials import MaterialsInfo
 from pavement_ui.core.results.reinforcement import ClampSpec
+from pavement_ui.core.results.reinforcement import StirrupSpec
 from pavement_ui.presentation.formatting.elements import fmt_point_label
 from pavement_ui.presentation.formatting.numbers import fmt_number
 from pavement_ui.presentation.formatting.reinforcement import (
@@ -198,7 +199,9 @@ def _write_stirrups(builder: ReportBuilder, result: BeamResult) -> None:
                 fmt_number(design.vsw_kn, 2),
                 _ratio(design.required_ratio_cm2_cm),
                 _ratio(design.min_ratio_cm2_cm),
-                fmt_stirrup(span.stirrup.at(span.start_m)),
+                fmt_stirrup(
+                    StirrupSpec(span.stirrup.diameter_mm, span.stirrup.spacing_cm)
+                ),
                 _ratio(design.provided_ratio_cm2_cm),
                 fmt_number(design.max_spacing_cm, 1),
             ]
