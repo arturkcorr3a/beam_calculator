@@ -17,6 +17,7 @@ from src.calculators.support_bars import (
     span_reinforcement,
 )
 from src.checkers.beam_deformation_checker import BeamDeformationChecker
+from src.checkers.deformation_check_result import DeformationCheckResult
 from src.config import APP_CONFIG
 from src.errors import DeformationLimitExceededError
 from src.loading.forces import almost_permanent_combination_els, design_effort_elu
@@ -58,7 +59,7 @@ class BeamCalculator:
 
         The hogging moments at the supports are rounded for the support width, except on rigid interior supports (see ``_round_support_moments``); the moments used for the anchorage checks are not.
 
-        Each interior support is dimensioned by both adjacent spans; only the governing result (see ``_keep_governing_support_results``) is stored and checked for deformation. Once chosen, each span's bottom bars are extended into its supports where needed (see ``carry_span_bars_to_supports``), and then the end supports get the bars they lack to anchor the compression strut (see ``anchor_outer_supports``).
+        Each interior support is dimensioned by both adjacent spans; only the governing result (see ``_keep_governing_support_results``) is stored and checked for deformation. Each span keeps the deformation check of its point with the greatest long-term deflection (see ``_store_deflection_checks``). Once chosen, each span's bottom bars are extended into its supports where needed (see ``carry_span_bars_to_supports``), and then the end supports get the bars they lack to anchor the compression strut (see ``anchor_outer_supports``).
 
         Right after its stirrups are coordinated, and before the deformation check, each span gets its skin reinforcement (see ``_build_skin_reinforcement``).
 
@@ -129,12 +130,19 @@ class BeamCalculator:
         self._beam.analysis = analysis
         self._beam.reinforcement = []
         self._beam.rebar_calculators = []
+        deflection_checks: list[tuple[float, DeformationCheckResult]] = []
         for position, calculator in self._keep_governing_support_results(results):
             self._store_reinforcement(calculator)
             self._beam.rebar_calculators.append(calculator)
-            self._verify_deformation(
-                structural_beam, service_analysis, calculator, position
+            deflection_checks.append(
+                (
+                    position,
+                    self._verify_deformation(
+                        structural_beam, service_analysis, calculator, position
+                    ),
+                )
             )
+        self._store_deflection_checks(deflection_checks)
         carry_span_bars_to_supports(self._beam.reinforcement, self._support_spans())
         self._beam.reinforcement += anchor_outer_supports(
             structural_beam,
@@ -597,17 +605,43 @@ class BeamCalculator:
             start_position = end_position
         return self._beam.spans[-1]
 
+    def _store_deflection_checks(
+        self, checks: list[tuple[float, DeformationCheckResult]]
+    ) -> None:
+        """Keeps on each span the check of its point with the greatest long-term deflection; None when the span has no point.
+
+        Args:
+            checks: `(position, check)` pairs of the governing interest points (position in cm).
+        """
+        for span in self._beam.spans:
+            governing = max(
+                (
+                    (position, check)
+                    for position, check in checks
+                    if self._span_at(position) is span
+                ),
+                key=lambda pair: pair[1].long_term_deflection,
+                default=None,
+            )
+            if governing is None:
+                span.deflection_position = None
+                span.deflection_check = None
+            else:
+                span.deflection_position, span.deflection_check = governing
+
     def _verify_deformation(
         self,
         structural_beam: RectangularBeam,
         analysis: BeamAnalysis,
         rebar_calculator: RebarCalculator,
         position: float,
-    ) -> None:
+    ) -> DeformationCheckResult:
         """Verifies the ELS deflection limit at a single interest point using its own span's loads.
 
         Args:
             analysis: The beam solved under the quasi-permanent combination (see ``_build_loads``).
+        Returns:
+            The passing verification at the point.
 
         Raises:
             DeformationLimitExceededError: If the long-term deflection at the point exceeds the limit.
@@ -632,7 +666,7 @@ class BeamCalculator:
         is_deformation_ok = checker.verify(structural_beam.height)
         if is_deformation_ok:
             log_operation("Deformation is within acceptable limits.")
-            return
+            return checker.result()
 
         error = DeformationLimitExceededError(
             position=position,

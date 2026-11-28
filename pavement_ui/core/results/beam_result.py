@@ -10,8 +10,10 @@ from enum import Enum
 from pavement_ui.core.results.beam_design import (
     AnchorageEntry,
     BarEntry,
+    ClampEntry,
     LoadEntry,
     SkinDesign,
+    SpanDeflection,
     StirrupDesign,
 )
 from pavement_ui.core.results.reinforcement import BarLayer, StirrupSpec
@@ -67,6 +69,7 @@ class SpanResult:
         loads: The loads making up g and q, by source.
         stirrup_design: Shear design of the stirrups; None when not read.
         skin_design: Skin reinforcement of the span; None when not required.
+        deflection: Deflection check of the span; None when not read.
     """
 
     index: int
@@ -84,6 +87,7 @@ class SpanResult:
     loads: tuple[LoadEntry, ...] = ()
     stirrup_design: StirrupDesign | None = None
     skin_design: SkinDesign | None = None
+    deflection: SpanDeflection | None = None
 
 
 class PointKind(Enum):
@@ -161,6 +165,8 @@ class BeamResult:
         outline: Elevation without reinforcement; None when not drawn.
         section: Cross section without reinforcement; None when not drawn.
         bars: Detailed longitudinal bar runs, in mark order; empty before detailing.
+        clamps: Detailed clamp sets, in mark order; empty before detailing or
+            without clamps.
         sheet: Detailing sheet at 1:50 (elevation, bar rows, sections, bar
             schedule, notes and title block); None before detailing.
         height_raises: Raises of the pre-sized height made to pass the design,
@@ -181,6 +187,7 @@ class BeamResult:
     outline: VectorDrawing | None = None
     section: VectorDrawing | None = None
     bars: tuple[BarEntry, ...] = ()
+    clamps: tuple[ClampEntry, ...] = ()
     sheet: VectorDrawing | None = None
     height_raises: tuple[HeightRaiseInfo, ...] = ()
 

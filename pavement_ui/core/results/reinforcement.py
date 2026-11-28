@@ -1,6 +1,9 @@
 """Read models of reinforcement: bar groups, layers, clamps and stirrups."""
 
 from dataclasses import dataclass
+from math import pi
+
+_MM_PER_CM = 10.0
 
 
 @dataclass(frozen=True, slots=True)
@@ -25,12 +28,29 @@ class ClampSpec:
         diameter_mm: Clamp bar diameter (mm).
         length_cm: Total clamp length l_c (cm).
         width_cm: Clamp width, equal to the stirrup inner width (cm).
+        force_on_bars_kn: Tensile force to anchor at the extremity, R_sd (kN);
+            None when the engine kept no design.
+        force_on_clamps_kn: Share of R_sd the clamps carry, R_sc (kN).
+        required_area_cm2: Required clamp steel area A_sc (cm²).
+        available_length_cm: Anchorage length available to the bars (cm).
+        necessary_length_cm: Anchorage length the bars would need (cm).
     """
 
     quantity: int
     diameter_mm: float
     length_cm: float
     width_cm: float
+    force_on_bars_kn: float | None = None
+    force_on_clamps_kn: float | None = None
+    required_area_cm2: float | None = None
+    available_length_cm: float | None = None
+    necessary_length_cm: float | None = None
+
+    @property
+    def area_cm2(self) -> float:
+        """Steel area crossing the section, both legs of every clamp (cm²)"""
+        diameter_cm = self.diameter_mm / _MM_PER_CM
+        return 2 * self.quantity * pi * diameter_cm**2 / 4
 
 
 @dataclass(frozen=True, slots=True)

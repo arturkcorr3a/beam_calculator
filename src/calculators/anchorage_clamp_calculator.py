@@ -8,7 +8,7 @@ from src.logger import log_operation, log_property, logger_label
 from src.properties.section_properties_calculator import (
     SectionPropertiesCalculator as section,
 )
-from src.reinforcement.clamps import Clamps
+from src.reinforcement.clamps import ClampDesign, Clamps
 
 CLAMP_AREA_TOLERANCE_RATIO = 0.05
 
@@ -67,6 +67,8 @@ class AnchorageClampCalculator:
     def run(self) -> Clamps:
         """Choose the clamps for this extremity, reusing the side's existing ones when they are enough
 
+        New clamps keep the values that sized them in ``design``; reused clamps keep their own.
+
         Raises:
             ClampsDoNotFitError: If no clamp arrangement fits in the section.
         """
@@ -87,6 +89,13 @@ class AnchorageClampCalculator:
             quantity=quantity,
             length=required_length,
             width=self.stirrup_width,
+            design=ClampDesign(
+                force_on_rebar=force_on_rebar,
+                force_on_clamp=force_on_clamp,
+                required_area=required_area,
+                available_length=self.available_length,
+                necessary_length=self.necessary_length,
+            ),
         )
         log_operation(
             f"Chosen {quantity} {diameter:.1f} clamps with {required_length:.2f} cm"
