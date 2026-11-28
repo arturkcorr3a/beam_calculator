@@ -51,24 +51,26 @@ class AnchorageCalculator:
     ) -> Clamps | None:
         """Check the available space and set the layer bars' anchorage lengths
 
-        Tries straight bars first, then hooked bars. If both fail and clamps are allowed at an extremity support, the hooked bars take the whole
-        available space and clamps carry the rest of the force.
+        Tries straight bars first, then hooked bars. If both fail, clamps are allowed and the bars end in an extremity support, they cannot stop short of it: they are anchored inside it from its inner face (see ``_run_outer_support_anchorage``), with clamps only when the hooked bars do not fit there.
 
         When the layer's shifted point A (center ∓ (l_A + a_l), see ``_reached_support_index``) of a positive-moment point reaches a support's inner face, the support rules replace this extent (see ``_run_support_anchorage``).
 
         Args:
             available_space: Length from the section to the bar's end (cm).
             left: Whether to anchor towards the left; otherwise the right.
-            allow_clamp: Whether clamps may complete the anchorage when the
-                hooked bars do not fit.
+            allow_clamp: Whether the bars may be anchored inside an extremity
+                support, completed by clamps when needed.
 
         Returns:
             The clamps set on the layer, or None if the bars anchor without them.
 
         Raises:
-            AnchorageLengthError: If there isn't enough space even with hooks, and clamps are not allowed or not possible at that end.
+            AnchorageLengthError: If there isn't enough space even with hooks, and clamps are not allowed or the bars do not end in an extremity support; or the bars do not fit inside it even with clamps.
             HookDoesNotFitError: If the hooks needed do not fit in the section height.
             AnchorageError: If a reached support's checks fail.
+
+        References:
+            ABNT NBR 6118:2026 — Sections 18.3.2.3.1 and 18.3.2.4.1
         """
         self.left = left
         self.logging_info = f"{self.id} ({'Left' if self.left else 'Right'})"
@@ -91,8 +93,8 @@ class AnchorageCalculator:
         if passed:
             return None
 
-        error_message = f"Not enough space for anchorage - even with hooks. Available: {available_space:.2f} cm, Required: {self.total_anchorage_length:.2f} cm. Consider reducing bar diameter."
         if not (allow_clamp and self._is_at_extremity_support):
+            error_message = f"Not enough space for anchorage - even with hooks. Available: {available_space:.2f} cm, Required: {self.total_anchorage_length:.2f} cm. Consider reducing bar diameter."
             log_operation(error_message)
             raise AnchorageLengthError(
                 error_message,
@@ -100,23 +102,14 @@ class AnchorageCalculator:
                 required_length=self.total_anchorage_length,
             )
 
-        clamp_available_length = self.clamp_available_length
-        if clamp_available_length <= 0:
-            error_message += " No length inside the support for clamps."
-            log_operation(error_message)
-            raise AnchorageLengthError(
-                error_message,
-                available_length=available_space,
-                required_length=self.total_anchorage_length,
-            )
-
-        log_operation("Not enough space for anchorage with hooks; Adding clamps...")
-        self.layer.set_anchorage_length(hooked_available_space, self.left)
-        clamps = self._add_clamps(
-            clamp_available_length, self.necessary_anchorage_length
+        # The bars run past the support's outer face, so they reach it
+        support = self._extremity_support
+        log_operation(
+            "Not enough space for anchorage with hooks; the bars reach the extremity support, anchoring inside it..."
         )
-        self._record()
-        return clamps
+        return self._run_outer_support_anchorage(
+            support, self._inner_face_distance(support), allow_clamp
+        )
 
     def run_end_support(self, left: bool) -> None:
         """Anchor the layer bars into the end support they are centered on
@@ -254,7 +247,7 @@ class AnchorageCalculator:
         One set of clamps serves every layer on a side. The current layer gets the chosen clamps, and so does every layer that already had clamps on this side, so a larger choice replaces the previous one.
 
         Args:
-            clamp_available_length: Length available for the clamps (cm).
+            clamp_available_length: Length the hooked bars have for their anchorage (cm), the same one they are set to.
             necessary_length: Anchorage length the bars would need (cm).
 
         Returns:
@@ -287,8 +280,8 @@ class AnchorageCalculator:
         """Build the clamp calculator for the current side, with hooks enabled
 
         Args:
-            clamp_available_length: Length inside the extremity support (cm).
-            necessary_length: Anchorage length the hooked bars would need (cm).
+            clamp_available_length: Length the hooked bars have for their anchorage (cm).
+            necessary_length: Anchorage length the hooked bars need (cm).
 
         Raises:
             EnginePreconditionError: If the reinforcement's effective depth or design shear
@@ -325,18 +318,6 @@ class AnchorageCalculator:
     def _is_at_extremity_support(self) -> bool:
         """Whether the bars end in a support on either end of the beam"""
         return self._extremity_support.is_extremity(self.reinforcement.beam.length)
-
-    @property
-    def clamp_available_length(self) -> float:
-        """Calculate the anchorage length inside the extremity support
-
-        Measured from the support's inner face to its outer face minus the
-        effective covering.
-
-        Returns:
-            Length in cm; zero or negative when the support has no room.
-        """
-        return self._length_inside_support(self._extremity_support)
 
     def _length_inside_support(self, support: Support) -> float:
         """Return the length from a support's inner face to its outer face minus the effective covering (cm)"""
@@ -544,7 +525,7 @@ class AnchorageCalculator:
             "Not enough space inside the support with hooks; Adding clamps..."
         )
         self.layer.set_anchorage_length(face_distance + space, self.left)
-        clamps = self._add_clamps(room, past_face)
+        clamps = self._add_clamps(space, past_face)
         self._record()
         return clamps
 
