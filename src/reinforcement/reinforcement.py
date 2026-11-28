@@ -247,6 +247,37 @@ class Reinforcement:
             f"Bars chosen for required area {self.required_area:.2f} cm2: {bar_desc}"
         )
 
+    def re_anchor(self, required_area: float) -> None:
+        """Keep the chosen bars and redo their anchorage for a new required area
+
+        The bars are laid out again as they are, without ranking the options, so the anchorage follows the new required area and the depths shared since the bars were chosen. As in ``choose``, clamps are allowed only if the bars cannot be anchored without them.
+
+        Args:
+            required_area: Required area the chosen bars must provide (cm²).
+
+        Raises:
+            EnginePreconditionError: If no bars are chosen yet.
+            NoReinforcementLayoutError: If the bars can no longer be anchored,
+                even with clamps.
+        """
+        if not self.is_chosen:
+            raise EnginePreconditionError(
+                "Bars must be chosen before they can be re-anchored."
+            )
+        bars = tuple(bar for layer in self.chosen_bars for bar in layer.bars)
+        self.required_area = required_area
+        log_operation(
+            f"Re-anchoring the chosen bars for required area: {required_area:.2f} cm²"
+        )
+        is_buildable = self._try_layout(bars, allow_clamp=False)
+        can_clamp = self.effective_depth is not None and self.design_shear is not None
+        if not is_buildable and can_clamp:
+            is_buildable = self._try_layout(bars, allow_clamp=True)
+        if not is_buildable:
+            self.clear_chosen_bars()
+            raise NoReinforcementLayoutError()
+        self.anchorages = self._layout_anchorages
+
     def _select_best_layers(self, allow_clamp: bool) -> tuple[Layer, ...] | None:
         """Pick the best buildable option among the ranked choices
 
