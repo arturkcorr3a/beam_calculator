@@ -153,6 +153,23 @@ class TestStoredMoment:
             "compressed bars should not run the support checks"
         )
 
+    def test_passes_support_shears_to_both_reinforcements(
+        self, beam_mock: Mock
+    ) -> None:
+        calc = RebarCalculator(
+            beam=beam_mock,
+            bending_moment=272,
+            bending_moment_position=250.0,
+            support_shears=(90.0, 120.0),
+        )
+        for reinforcement in (
+            calc.tensioned_reinforcement,
+            calc.compressed_reinforcement,
+        ):
+            assert reinforcement.support_shears == (90.0, 120.0), (
+                "both reinforcements may need clamps, so both get V_Sd (kN)"
+            )
+
     def test_negative_moment_skips_support_checks(self, beam_mock: Mock) -> None:
         calc = RebarCalculator(
             beam=beam_mock,

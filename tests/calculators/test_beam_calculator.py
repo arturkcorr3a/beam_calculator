@@ -770,6 +770,7 @@ class TestRunBySpan:
             position: float,
             moment_zeros: tuple[float, ...],
             support_moments: tuple[float, ...],
+            support_shears: tuple[float, ...],
             moment_positions: object,
         ) -> types.SimpleNamespace:
             # the support's right side (300.01 cm) needs more steel than its left side
@@ -874,6 +875,7 @@ class TestRunBySpan:
             position: float,
             moment_zeros: tuple[float, ...],
             support_moments: tuple[float, ...],
+            support_shears: tuple[float, ...],
             moment_positions: object,
         ) -> types.SimpleNamespace:
             built.append((position, moment))
@@ -950,6 +952,7 @@ class TestRunBySpan:
             position: float,
             moment_zeros: tuple[float, ...],
             support_moments: tuple[float, ...],
+            support_shears: tuple[float, ...],
             moment_positions: object,
         ) -> types.SimpleNamespace:
             received.append(support_moments)
@@ -975,6 +978,68 @@ class TestRunBySpan:
         assert received == [(-10.0, -60.0, -5.0), (-10.0, -50.0, -5.0)], (
             "each span's calculators should get the moments on the sides facing the span (kN.m)"
         )
+
+    def test_passes_support_shears_to_calculators(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Each calculator gets V_Sd = 1.4 |V| just off every support center, on the side facing its span (kN)."""
+        monkeypatch.setattr(APP_CONFIG, "pavement_concrete", Concrete.C25)
+        monkeypatch.setattr(APP_CONFIG, "pavement_steel", Steel.CA50)
+
+        def shear_force(position: float) -> float:
+            # kN; 50 in the first span, -20 in the second, so it jumps at 300 cm
+            return 50.0 if position < 300.0 else -20.0
+
+        analysis = types.SimpleNamespace(
+            moment_extremes_per_segment=lambda: [(150.0, 40.0), (420.0, 25.0)],
+            shear_force=shear_force,
+            moment_zeros=list[float],
+            positions_for_moment=list[float],
+            bending_moment=lambda position, from_right=False: 0.0,  # pyright: ignore[reportUnknownLambdaType]
+        )
+
+        def analyse_beam(*args: object) -> types.SimpleNamespace:
+            return analysis
+
+        received: list[tuple[float, ...]] = []
+
+        def build_rebar_calculator(
+            self: BeamCalculator,
+            structural_beam: object,
+            moment: float,
+            position: float,
+            moment_zeros: tuple[float, ...],
+            support_moments: tuple[float, ...],
+            support_shears: tuple[float, ...],
+            moment_positions: object,
+        ) -> types.SimpleNamespace:
+            received.append(support_shears)
+            return _make_calculator_stub(position, tensioned_area=4.0)
+
+        def do_nothing(*args: object) -> None:
+            return None
+
+        monkeypatch.setattr(beam_calculator, "analyse_beam", analyse_beam)
+        monkeypatch.setattr(
+            BeamCalculator, "_build_rebar_calculator", build_rebar_calculator
+        )
+        monkeypatch.setattr(BeamCalculator, "_store_reinforcement", do_nothing)
+        monkeypatch.setattr(BeamCalculator, "_verify_deformation", do_nothing)
+        monkeypatch.setattr(beam_calculator, "coordinate_span", do_nothing)
+        monkeypatch.setattr(BeamCalculator, "_outer_supports", _no_outer_supports)
+        monkeypatch.setattr(Stirrups, "distribute", do_nothing)
+        spans = [_make_span_stub(length_cm=300.0), _make_span_stub(length_cm=200.0)]
+        bc = BeamCalculator(_make_beam_stub(spans=spans), _make_registry())  # type: ignore[arg-type]
+
+        bc.run()
+
+        first, second = LOAD_FACTOR * 50.0, LOAD_FACTOR * 20.0  # kN, V_Sd per span
+        # support 1 (300 cm) is read from the left by span 0, from the right by span 1
+        expected = [(first, first, second), (first, second, second)]
+        assert len(received) == 2, "one calculator per span"
+        for shears, span_expected in zip(received, expected, strict=True):
+            for actual, value in zip(shears, span_expected, strict=True):
+                assert_approx(actual, value, "V_Sd on the side facing the span (kN)")
 
 
 # ---------------------------------------------------------------------------

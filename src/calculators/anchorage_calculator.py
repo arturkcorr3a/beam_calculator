@@ -4,6 +4,11 @@ from src.calculators.anchorage_clamp_calculator import (
     AnchorageClampCalculator,
     AnchorageClampCalculatorLabel,
 )
+from src.calculators.support_tension import (
+    ZERO_MOMENT_TOLERANCE,
+    outer_support_force,
+    support_area_share,
+)
 from src.config import APP_CONFIG
 from src.errors import (
     AnchorageLengthError,
@@ -52,7 +57,7 @@ class AnchorageCalculator:
         """Check the available space and set the layer bars' anchorage lengths
 
         Tries straight bars first, then hooked bars. If both fail and clamps are allowed at an extremity support, the hooked bars take the whole
-        available space and clamps carry the rest of the force.
+        available space and clamps carry the rest of the force. The bars of a positive-moment point (``span_moment`` set) whose nearest support is that end support are anchored inside it from its face instead, with clamps only when they do not fit (see ``_run_into_end_support``).
 
         When the layer's shifted point A (center ∓ (l_A + a_l), see ``_reached_support_index``) of a positive-moment point reaches a support's inner face, the support rules replace this extent (see ``_run_support_anchorage``).
 
@@ -99,6 +104,8 @@ class AnchorageCalculator:
                 available_length=available_space,
                 required_length=self.total_anchorage_length,
             )
+        if self._runs_into_end_support:
+            return self._run_into_end_support(available_space, hooked_available_space)
 
         clamp_available_length = self.clamp_available_length
         if clamp_available_length <= 0:
@@ -113,7 +120,9 @@ class AnchorageCalculator:
         log_operation("Not enough space for anchorage with hooks; Adding clamps...")
         self.layer.set_anchorage_length(hooked_available_space, self.left)
         clamps = self._add_clamps(
-            clamp_available_length, self.necessary_anchorage_length
+            self._extremity_support_index,
+            clamp_available_length,
+            self.necessary_anchorage_length,
         )
         self._record()
         return clamps
@@ -199,7 +208,7 @@ class AnchorageCalculator:
         support = self.reinforcement.beam.supports[support_index]
         face_distance = self._inner_face_distance(support)  # cm
         if support.is_extremity(self.reinforcement.beam.length):
-            return face_distance + self.outer_support_anchorage_length
+            return face_distance + self.outer_support_anchorage_length(support_index)
         return face_distance + 10 * (self.max_diameter / 10)
 
     def anchor_into_support(
@@ -235,25 +244,37 @@ class AnchorageCalculator:
         self.logging_info = f"{self.id} ({'Left' if self.left else 'Right'})"
         return self._run_support_anchorage(support_index, available_space, allow_clamp)
 
-    def _record(self) -> None:
-        """Keep the anchorage lengths of the side just anchored, with its final hooks"""
+    def _record(self, necessary_length: float | None = None) -> None:
+        """Keep the anchorage lengths of the side just anchored, with its final hooks
+
+        Args:
+            necessary_length: l_b,nec used on this side (cm); the section's one
+                (see ``necessary_anchorage_length``) when not given.
+        """
+        if necessary_length is None:
+            necessary_length = self.necessary_anchorage_length
         self.summaries.append(
             AnchorageSummary(
                 layer_index=self.layer.layer_index,
                 side="left" if self.left else "right",
                 basic_length=self.basic_anchorage_length,
-                necessary_length=self.necessary_anchorage_length,
+                necessary_length=necessary_length,
             )
         )
 
     def _add_clamps(
-        self, clamp_available_length: float, necessary_length: float
+        self,
+        support_index: int,
+        clamp_available_length: float,
+        necessary_length: float,
     ) -> Clamps:
         """Choose the clamps for the current side and share them with the side's other layers
 
         One set of clamps serves every layer on a side. The current layer gets the chosen clamps, and so does every layer that already had clamps on this side, so a larger choice replaces the previous one.
 
         Args:
+            support_index: Index in ``beam.supports`` of the support the clamps
+                sit in; its design shear sets the force to anchor.
             clamp_available_length: Length available for the clamps (cm).
             necessary_length: Anchorage length the bars would need (cm).
 
@@ -265,7 +286,7 @@ class AnchorageCalculator:
             ClampsDoNotFitError: If no clamp arrangement fits.
         """
         clamps = self._build_clamp_calculator(
-            clamp_available_length, necessary_length
+            support_index, clamp_available_length, necessary_length
         ).run()
         for layer in self.reinforcement.chosen_bars:
             if layer is self.layer or layer.get_clamps(self.left) is not None:
@@ -282,11 +303,18 @@ class AnchorageCalculator:
         return None
 
     def _build_clamp_calculator(
-        self, clamp_available_length: float, necessary_length: float
+        self,
+        support_index: int,
+        clamp_available_length: float,
+        necessary_length: float,
     ) -> AnchorageClampCalculator:
         """Build the clamp calculator for the current side, with hooks enabled
 
+        The force to anchor uses the design shear V_Sd at the support the clamps sit in (see ``Reinforcement.support_design_shear``).
+
         Args:
+            support_index: Index in ``beam.supports`` of the support the clamps
+                sit in.
             clamp_available_length: Length inside the extremity support (cm).
             necessary_length: Anchorage length the hooked bars would need (cm).
 
@@ -295,7 +323,7 @@ class AnchorageCalculator:
                 is not set.
         """
         effective_depth = self.reinforcement.effective_depth
-        design_shear = self.reinforcement.design_shear
+        design_shear = self.reinforcement.support_design_shear(support_index)
         if effective_depth is None or design_shear is None:
             raise EnginePreconditionError(
                 "Effective depth and design shear must be set before calculating clamps."
@@ -316,10 +344,14 @@ class AnchorageCalculator:
         )
 
     @property
+    def _extremity_support_index(self) -> int:
+        """Return the index in ``beam.supports`` of the support the bars end in on the current side"""
+        return 0 if self.left else len(self.reinforcement.beam.supports) - 1
+
+    @property
     def _extremity_support(self) -> Support:
         """Return the support the bars end in on the current side"""
-        supports = self.reinforcement.beam.supports
-        return supports[0] if self.left else supports[-1]
+        return self.reinforcement.beam.supports[self._extremity_support_index]
 
     @property
     def _is_at_extremity_support(self) -> bool:
@@ -360,28 +392,108 @@ class AnchorageCalculator:
         """
         if self.reinforcement.span_moment is None:
             return None
+        index = self._nearest_support_index
+        if index is None:
+            return None
         center = self.reinforcement.center_position  # cm
-        supports = self.reinforcement.beam.supports
+        support = self.reinforcement.beam.supports[index]
         shift = self.stress_start_distance + self.moment_shift  # cm
         if self.left:
-            indices = [i for i, s in enumerate(supports) if s.center < center]
-            if not indices:
-                return None
-            index = indices[-1]
-            is_reached = center - shift <= supports[index].right
+            is_reached = center - shift <= support.right
         else:
-            indices = [i for i, s in enumerate(supports) if s.center > center]
-            if not indices:
-                return None
-            index = indices[0]
-            is_reached = center + shift >= supports[index].left
+            is_reached = center + shift >= support.left
         return index if is_reached else None
+
+    @property
+    def _nearest_support_index(self) -> int | None:
+        """Return the index in ``beam.supports`` of the nearest support on the current side, or None"""
+        center = self.reinforcement.center_position  # cm
+        supports = self.reinforcement.beam.supports
+        if self.left:
+            indices = [i for i, s in enumerate(supports) if s.center < center]
+            return indices[-1] if indices else None
+        indices = [i for i, s in enumerate(supports) if s.center > center]
+        return indices[0] if indices else None
 
     def _inner_face_distance(self, support: Support) -> float:
         """Return the distance from the section to the support's inner face (cm), zero inside the support"""
         center = self.reinforcement.center_position  # cm
         distance = center - support.right if self.left else support.left - center
         return max(distance, 0.0)
+
+    @property
+    def _runs_into_end_support(self) -> bool:
+        """Whether the bars of a positive-moment point end in an end support on the current side
+
+        The nearest support on that side must be one of the beam's end supports.
+        """
+        if self.reinforcement.span_moment is None:
+            return False
+        index = self._nearest_support_index
+        if index is None:
+            return False
+        support = self.reinforcement.beam.supports[index]
+        return support.is_extremity(self.reinforcement.beam.length)
+
+    def _run_into_end_support(
+        self, available_space: float, hooked_available_space: float
+    ) -> Clamps | None:
+        """Run the layer bars up to the beam's end and anchor them in the end support, from its inner face
+
+        The anchorage of Section 18.3.2.3.1 does not fit before the beam's end, so the bars run over the whole available space and are anchored inside the end support as Section 18.3.2.4.1 asks: max(l_b,nec, r + 5.5φ, 6 cm) past the inner face, with l_b,nec for the area the support needs (see ``outer_support_anchorage_length``). Straight bars first, then hooked bars; when neither fits, the hooked bars take the whole space and clamps carry the rest of the force.
+
+        Args:
+            available_space: Length from the section to the bar's end (cm).
+            hooked_available_space: The same length, less the hook cover (cm).
+
+        Returns:
+            The clamps set on the layer, or None if the bars anchor without them.
+
+        Raises:
+            AnchorageLengthError: If the hooked bars do not fit and there is no
+                length inside the support for clamps.
+
+        References:
+            ABNT NBR 6118:2026 — Sections 18.3.2.4-b and 18.3.2.4.1
+        """
+        support_index = cast(int, self._nearest_support_index)
+        room = self._length_inside_support(
+            self.reinforcement.beam.supports[support_index]
+        )  # cm
+        for with_hooks, length in (
+            (False, available_space),
+            (True, hooked_available_space),
+        ):
+            self.layer.set_hooks(self.left, with_hooks)
+            space = (
+                self.get_adjusted_available_space_for_hooks(room)
+                if with_hooks
+                else room
+            )  # cm
+            past_face = self.outer_support_anchorage_length(support_index)  # cm
+            if past_face <= space:
+                self.layer.set_anchorage_length(length, self.left)
+                hooks_state = "with hooks" if with_hooks else "without hooks"
+                log_operation(
+                    f"Anchorage length of {length:.2f} cm set {hooks_state}, up to the beam's end ({past_face:.2f} cm needed inside the end support)."
+                )
+                self._record(self.outer_support_necessary_length(support_index))
+                return None
+
+        if room <= 0:
+            error_message = f"Not enough space inside the end support - even with hooks. Available: {room:.2f} cm, Required: {past_face:.2f} cm. No length inside the support for clamps."
+            log_operation(error_message)
+            raise AnchorageLengthError(
+                error_message, available_length=room, required_length=past_face
+            )
+
+        log_operation(
+            "Not enough space inside the end support with hooks; Adding clamps..."
+        )
+        self.layer.set_anchorage_length(hooked_available_space, self.left)
+        clamps = self._add_clamps(support_index, room, past_face)
+        self._record(self.outer_support_necessary_length(support_index))
+        return clamps
 
     def _run_support_anchorage(
         self, support_index: int, available_space: float, allow_clamp: bool
@@ -414,20 +526,25 @@ class AnchorageCalculator:
 
         if support.is_extremity(self.reinforcement.beam.length):
             return self._run_outer_support_anchorage(
-                support, face_distance, allow_clamp
+                support_index, face_distance, allow_clamp
             )
         return self._run_inner_support_anchorage(
-            face_distance, available_space, allow_clamp
+            support_index, face_distance, available_space, allow_clamp
         )
 
     def _run_inner_support_anchorage(
-        self, face_distance: float, available_space: float, allow_clamp: bool
+        self,
+        support_index: int,
+        face_distance: float,
+        available_space: float,
+        allow_clamp: bool,
     ) -> Clamps | None:
         """Anchor the layer bars 10φ past an inner support's face
 
         Straight bars; when they do not fit before the bar's end and clamps are allowed, hooked bars take the whole available space and clamps carry the rest of the force.
 
         Args:
+            support_index: Index of the reached support in ``beam.supports``.
             face_distance: Distance from the section to the inner face (cm).
             available_space: Length from the section to the bar's end (cm).
             allow_clamp: Whether clamps may complete the anchorage.
@@ -475,19 +592,19 @@ class AnchorageCalculator:
 
         log_operation("Not enough space for 10φ past the face; Adding clamps...")
         self.layer.set_anchorage_length(hooked_space, self.left)
-        clamps = self._add_clamps(clamp_available_length, past_face)
+        clamps = self._add_clamps(support_index, clamp_available_length, past_face)
         self._record()
         return clamps
 
     def _run_outer_support_anchorage(
-        self, support: Support, face_distance: float, allow_clamp: bool
+        self, support_index: int, face_distance: float, allow_clamp: bool
     ) -> Clamps | None:
         """Anchor the layer bars inside an outer support, from its inner face
 
-        Needs max(l_b,nec, r + 5.5φ, 6 cm) inside the support: straight bars first, then hooked bars; when neither fits and clamps are allowed, hooked bars take the whole room and clamps carry the rest of the force.
+        Needs max(l_b,nec, r + 5.5φ, 6 cm) inside the support, with l_b,nec for the area the support needs (see ``outer_support_anchorage_length``): straight bars first, then hooked bars; when neither fits and clamps are allowed, hooked bars take the whole room and clamps carry the rest of the force.
 
         Args:
-            support: The reached outer support.
+            support_index: Index of the reached outer support in ``beam.supports``.
             face_distance: Distance from the section to the inner face (cm).
             allow_clamp: Whether clamps may complete the anchorage.
 
@@ -503,7 +620,9 @@ class AnchorageCalculator:
         References:
             ABNT NBR 6118:2026 — Section 18.3.2.4.1
         """
-        room = self._length_inside_support(support)  # cm
+        room = self._length_inside_support(
+            self.reinforcement.beam.supports[support_index]
+        )  # cm
         for with_hooks in (False, True):
             if with_hooks:
                 self.check_hook_fits()
@@ -513,7 +632,7 @@ class AnchorageCalculator:
                 if with_hooks
                 else room
             )  # cm
-            past_face = self.outer_support_anchorage_length  # cm
+            past_face = self.outer_support_anchorage_length(support_index)  # cm
             if past_face <= space:
                 # Hooked bars use all the room inside the support
                 length_past_face = space if with_hooks else past_face  # cm
@@ -524,7 +643,7 @@ class AnchorageCalculator:
                 log_operation(
                     f"Anchorage length of {face_distance + length_past_face:.2f} cm set {hooks_state} ({length_past_face:.2f} cm past face)."
                 )
-                self._record()
+                self._record(self.outer_support_necessary_length(support_index))
                 return None
 
         error_message = f"Not enough space inside the support - even with hooks. Available: {room:.2f} cm, Required: {past_face:.2f} cm."
@@ -544,15 +663,17 @@ class AnchorageCalculator:
             "Not enough space inside the support with hooks; Adding clamps..."
         )
         self.layer.set_anchorage_length(face_distance + space, self.left)
-        clamps = self._add_clamps(room, past_face)
-        self._record()
+        clamps = self._add_clamps(support_index, room, past_face)
+        self._record(self.outer_support_necessary_length(support_index))
         return clamps
 
-    @property
-    def outer_support_anchorage_length(self) -> float:
+    def outer_support_anchorage_length(self, support_index: int) -> float:
         """Calculate the anchorage length past an outer support's inner face
 
-        The greatest of l_b,nec, r + 5.5φ (r: hook radius, half the bending pin diameter) and 6 cm.
+        The greatest of l_b,nec for the area the support needs (see ``outer_support_necessary_length``), r + 5.5φ (r: hook radius, half the bending pin diameter) and 6 cm.
+
+        Args:
+            support_index: Index of the outer support in ``beam.supports``.
 
         Returns:
             Length in cm.
@@ -563,7 +684,7 @@ class AnchorageCalculator:
         diameter_cm = self.max_diameter / 10  # cm
         hook_radius = self.steel.bend_pin_diameter(self.max_diameter) / 2  # cm
         length = max(
-            self.necessary_anchorage_length,
+            self.outer_support_necessary_length(support_index),
             hook_radius + 5.5 * diameter_cm,
             MIN_SUPPORT_ANCHORAGE_LENGTH,
         )
@@ -838,15 +959,85 @@ class AnchorageCalculator:
 
     @property
     def necessary_anchorage_length(self) -> float:
-        """Calculate the necessary anchorage length (l_b,nec) in cm, based on NBR 6118 - Section 9.4.2.5"""
+        """Calculate the necessary anchorage length (l_b,nec) in cm for the section's required area, based on NBR 6118 - Section 9.4.2.5"""
+        return self._necessary_length_for(self._section_area_ratio)
+
+    def outer_support_necessary_length(self, support_index: int) -> float:
+        """Calculate the necessary anchorage length (l_b,nec) inside an outer support, in cm
+
+        Uses the area the support needs (see ``_outer_support_area_ratio``) as A_s,calc.
+
+        Args:
+            support_index: Index of the outer support in ``beam.supports``.
+
+        References:
+            ABNT NBR 6118:2026 — Sections 9.4.2.5 and 18.3.2.4.1
+        """
+        return self._necessary_length_for(self._outer_support_area_ratio(support_index))
+
+    def _necessary_length_for(self, area_ratio: float) -> float:
+        """Calculate l_b,nec = α l_b A_s,calc / A_s,ef, at least l_b,min, in cm
+
+        Args:
+            area_ratio: A_s,calc / A_s,ef of the anchored bars.
+
+        References:
+            ABNT NBR 6118:2026 — Section 9.4.2.5
+        """
         l_b_nec = (
-            self.anchorage_alpha_coefficient
-            * self.basic_anchorage_length
-            * (cast(float, self.reinforcement.required_area) / self.reinforcement.area)
+            self.anchorage_alpha_coefficient * self.basic_anchorage_length * area_ratio
         )
         l_b_nec = max(l_b_nec, self.min_anchorage_length)
         log_property(f"Necessary Anchorage Length (l_b,nec) = {l_b_nec:.2f} cm")
         return l_b_nec
+
+    @property
+    def _section_area_ratio(self) -> float:
+        """Return A_s,nec / A_s,ef of the section the bars were designed for"""
+        return cast(float, self.reinforcement.required_area) / self.reinforcement.area
+
+    def _outer_support_area_ratio(self, support_index: int) -> float:
+        """Calculate A_s,calc / A_s,ef of the layer's bars inside an outer support
+
+        A_s,calc is the greater of F_sd / f_yd (Section 18.3.2.4-b, with V_Sd at the support) and the share of A_s,vão of Section 18.3.2.4-c (only when the support moment is null or negative). The layer is anchored as if it alone carried A_s,calc, since the other layers may stop short of the support, so A_s,ef is the layer's area and the ratio is at most one. The section's ratio is used when the reinforcement has no span moment (bars sized for the support itself) or lacks d, y or V_Sd.
+
+        Args:
+            support_index: Index of the outer support in ``beam.supports``.
+
+        References:
+            ABNT NBR 6118:2026 — Sections 18.3.2.4-b, 18.3.2.4-c and 18.3.2.4.1
+        """
+        reinforcement = self.reinforcement
+        required_area = cast(float, reinforcement.required_area)  # cm²
+        span_moment = reinforcement.span_moment  # kN.m
+        effective_depth = reinforcement.effective_depth  # cm
+        stress_block_depth = reinforcement.stress_block_depth  # cm
+        design_shear = reinforcement.support_design_shear(support_index)  # kN
+        if (
+            span_moment is None
+            or effective_depth is None
+            or stress_block_depth is None
+            or design_shear is None
+        ):
+            return self._section_area_ratio
+
+        support_moment = reinforcement.support_moment(support_index)  # kN.m
+        force = outer_support_force(
+            support_moment,
+            effective_depth,
+            stress_block_depth,
+            self.moment_shift,
+            design_shear,
+        )  # kN
+        area = force / self.steel.fyd  # cm²
+        if support_moment <= ZERO_MOMENT_TOLERANCE:
+            share = support_area_share(support_moment, span_moment)
+            area = max(area, share * required_area)
+        ratio = min(area / self.layer.area, 1.0)
+        log_property(
+            f"Area to anchor in the end support (max(F_sd / f_yd, share A_s,vão); F_sd = {force:.2f} kN, V_Sd = {design_shear:.2f} kN) = {area:.3f} cm²; A_s,calc / A_s,ef of the layer = {ratio:.3f}"
+        )
+        return ratio
 
     @property
     def min_anchorage_length(self) -> float:

@@ -76,11 +76,16 @@ class BeamCalculator:
         results: list[tuple[float, RebarCalculator]] = []
         span_calculators: list[list[RebarCalculator]] = []
         span_support_moments: list[tuple[float, ...]] = []
+        span_support_shears: list[tuple[float, ...]] = []
         for span_index, (span, start, end) in enumerate(self._span_ranges()):
             support_moments = self._support_moments(
                 analysis, structural_beam, span_index
             )  # kN.m
             span_support_moments.append(support_moments)
+            support_shears = self._support_shears(
+                analysis, structural_beam, span_index
+            )  # kN
+            span_support_shears.append(support_shears)
             points = [
                 (position, moment)
                 for position, moment in interest_points
@@ -107,6 +112,7 @@ class BeamCalculator:
                         position,
                         moment_zeros,
                         support_moments,
+                        support_shears,
                         analysis.positions_for_moment,
                     )
                 )
@@ -134,49 +140,48 @@ class BeamCalculator:
             self._beam.reinforcement,
             self._outer_supports(
                 structural_beam,
-                analysis,
                 span_calculators,
                 moment_zeros,
                 span_support_moments,
+                span_support_shears,
             ),
         )
 
     def _outer_supports(
         self,
         structural_beam: RectangularBeam,
-        analysis: BeamAnalysis,
         span_calculators: list[list[RebarCalculator]],
         moment_zeros: tuple[float, ...],
         support_moments: list[tuple[float, ...]],
+        support_shears: list[tuple[float, ...]],
     ) -> list[OuterSupport]:
         """Collect the efforts and section data at the beam's end supports
 
-        V_Sd is the design shear just inside the span (SHEAR_SAMPLE_OFFSET from the support). The section data come from the span's positive bars or, without them, from the span's point with the smallest d (the one its stirrups were sized for).
+        The section data come from the span's positive bars or, without them, from the span's point with the smallest d (the one its stirrups were sized for).
 
         Args:
             span_calculators: Each span's coordinated calculators, left to right.
             moment_zeros: Positions along the beam where the moment is zero (cm).
             support_moments: Each span's characteristic moment on each support (kN.m), left to right (see ``_support_moments``).
+            support_shears: Each span's design shear V_Sd at each support (kN), left to right (see ``_support_shears``).
         """
         spans = self._support_spans()
-        candidates = [(spans[0], 0, 1.0), (spans[-1], len(spans), -1.0)]
+        candidates = [(spans[0], 0), (spans[-1], len(spans))]
         outer: list[OuterSupport] = []
-        for span, support_index, direction in candidates:
+        for span, support_index in candidates:
             support = structural_beam.supports[support_index]
             if not support.is_extremity(structural_beam.length):
                 continue
             if any(o.support_index == support_index for o in outer):
                 continue
-            source = self._section_source(span, span_calculators[spans.index(span)])
-            shear = analysis.shear_force(
-                support.center + direction * SHEAR_SAMPLE_OFFSET
-            )  # kN
+            span_index = spans.index(span)
+            source = self._section_source(span, span_calculators[span_index])
             outer.append(
                 OuterSupport(
                     support_index=support_index,
                     span=span,
-                    support_moment=support_moments[spans.index(span)][support_index],
-                    design_shear=design_effort_elu(abs(shear)),
+                    support_moment=support_moments[span_index][support_index],
+                    design_shear=support_shears[span_index][support_index],
                     effective_depth=cast(float, source.effective_depth),
                     stress_block_depth=cast(float, source.stress_block_depth),
                     moment_shift=cast(float, source.moment_shift),
@@ -203,6 +208,28 @@ class BeamCalculator:
             analysis.bending_moment(support.center, from_right=index == span_index)
             for index, support in enumerate(structural_beam.supports)
         )
+
+    def _support_shears(
+        self,
+        analysis: BeamAnalysis,
+        structural_beam: RectangularBeam,
+        span_index: int,
+    ) -> tuple[float, ...]:
+        """Reads the design shear V_Sd at each support, as seen by one span (kN).
+
+        The shear jumps over a support, so it is sampled SHEAR_SAMPLE_OFFSET from the support's center on the side facing the span: the supports up to the span's start support from the right, the others from the left. On the span's own supports, that is just inside the span, the end of the effective span where NBR 6118:2026 18.3.2.4-b evaluates V_Sd.
+
+        Args:
+            span_index: Index of the span; it rests on supports ``span_index`` and ``span_index + 1``.
+        """
+        shears: list[float] = []
+        for index, support in enumerate(structural_beam.supports):
+            direction = 1.0 if index <= span_index else -1.0
+            shear = analysis.shear_force(
+                support.center + direction * SHEAR_SAMPLE_OFFSET
+            )  # kN
+            shears.append(design_effort_elu(abs(shear)))
+        return tuple(shears)
 
     def _section_source(
         self, span: SpanRange, calculators: list[RebarCalculator]
@@ -510,6 +537,7 @@ class BeamCalculator:
         bending_moment_position: float,
         moment_zeros: tuple[float, ...],
         support_moments: tuple[float, ...],
+        support_shears: tuple[float, ...],
         moment_positions: Callable[[float], Sequence[float]],
     ) -> RebarCalculator:
         """Builds the longitudinal reinforcement calculator for a single interest point (dimensioned later by ``coordinate_span``).
@@ -522,6 +550,8 @@ class BeamCalculator:
                 zero (cm), used for the bars' anchorage.
             support_moments: Characteristic bending moment on each support
                 (kN.m), left to right, used for the support anchorage checks.
+            support_shears: Design shear V_Sd at each support (kN), left to
+                right, used for the anchorage and clamps inside the supports.
             moment_positions: Returns the positions along the beam (cm) where the
                 characteristic bending moment equals a given value (kN.m), used
                 to stagger the tensioned bars by layer.
@@ -533,6 +563,7 @@ class BeamCalculator:
             id=self.label,
             moment_zeros=moment_zeros,
             support_moments=support_moments,
+            support_shears=support_shears,
             moment_positions=moment_positions,
         )
 

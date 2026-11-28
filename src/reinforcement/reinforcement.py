@@ -53,6 +53,7 @@ class Reinforcement:
         id: str = "",
         moment_zeros: tuple[float, ...] = (),
         support_moments: tuple[float, ...] = (),
+        support_shears: tuple[float, ...] = (),
         span_moment: float | None = None,
         is_tensioned: bool = True,
         anchored_support: int | None = None,
@@ -71,6 +72,9 @@ class Reinforcement:
             support_moments: Characteristic bending moment on each of the beam's
                 supports (kN.m), aligned with ``beam.supports``; missing ones
                 are read as zero.
+            support_shears: Design shear force V_Sd at each of the beam's
+                supports (kN), on the side facing the point's span, aligned with
+                ``beam.supports``; missing ones fall back to ``design_shear``.
             span_moment: Characteristic positive moment of the span (kN.m). Set
                 only on the bottom bars of a positive-moment point; enables the
                 support anchorage checks.
@@ -110,6 +114,7 @@ class Reinforcement:
         self.center_position = center_position
         self.moment_zeros = moment_zeros  # cm, positions where M = 0
         self.support_moments = support_moments  # kN.m, characteristic, signed
+        self.support_shears = support_shears  # kN, design, V_Sd
         self.span_moment = span_moment  # kN.m, characteristic, M_vão
         self.section_moment = section_moment  # kN.m, characteristic, signed
         self.moment_positions = moment_positions
@@ -117,7 +122,7 @@ class Reinforcement:
         self.stirrup_diameter: float | None = None  # cm
         self.effective_depth: float | None = None  # cm, d, used by clamps
         self.stress_block_depth: float | None = None  # cm, y, used by supports
-        self.design_shear: float | None = None  # kN, V_d, used by clamps
+        self.design_shear: float | None = None  # kN, V_d of the span's stirrups
         self.anchorages: tuple[AnchorageSummary, ...] = ()  # of the chosen bars
         self._layout_anchorages: tuple[AnchorageSummary, ...] = ()  # last layout
         self.id = id
@@ -127,6 +132,12 @@ class Reinforcement:
         if support_index < len(self.support_moments):
             return self.support_moments[support_index]
         return 0.0
+
+    def support_design_shear(self, support_index: int) -> float | None:
+        """Return the design shear V_Sd at a support (kN), or the span's ``design_shear`` if not given"""
+        if support_index < len(self.support_shears):
+            return self.support_shears[support_index]
+        return self.design_shear
 
     @property
     def is_staggered(self) -> bool:

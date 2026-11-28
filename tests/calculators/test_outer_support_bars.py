@@ -8,9 +8,9 @@ import pytest
 from src.calculators.outer_support_bars import (
     OuterSupport,
     anchor_outer_supports,
-    outer_support_force,
 )
 from src.calculators.support_bars import SpanRange
+from src.calculators.support_tension import outer_support_force
 from src.config import APP_CONFIG
 from src.loading.forces import LOAD_FACTOR
 from src.properties.concrete import Concrete
