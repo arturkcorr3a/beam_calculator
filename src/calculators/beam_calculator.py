@@ -20,7 +20,7 @@ from src.checkers.beam_deformation_checker import BeamDeformationChecker
 from src.checkers.deformation_check_result import DeformationCheckResult
 from src.config import APP_CONFIG
 from src.errors import DeformationLimitExceededError
-from src.loading.forces import design_effort_elu
+from src.loading.forces import almost_permanent_combination_els, design_effort_elu
 from src.logger import log_operation, logger_label
 from src.pavement_elements.beam_span import Span
 from src.pavement_elements.geometry_utils import Axis
@@ -62,11 +62,16 @@ class BeamCalculator:
         Each interior support is dimensioned by both adjacent spans; only the governing result (see ``_keep_governing_support_results``) is stored and checked for deformation. Each span keeps the deformation check of its point with the greatest long-term deflection (see ``_store_deflection_checks``). Once chosen, each span's bottom bars are extended into its supports where needed (see ``carry_span_bars_to_supports``), and then the end supports get the bars they lack to anchor the compression strut (see ``anchor_outer_supports``).
 
         Right after its stirrups are coordinated, and before the deformation check, each span gets its skin reinforcement (see ``_build_skin_reinforcement``).
+
+        The deformation check reads its moments and deflections from a second analysis under the quasi-permanent combination; the beam keeps the g + q analysis.
         """
         supports = self._build_supports()
         loads = self._build_loads()
         structural_beam = self._build_structural_beam()
         analysis = analyse_beam(structural_beam, supports, loads)
+        service_analysis = analyse_beam(
+            structural_beam, supports, self._build_loads(quasi_permanent=True)
+        )
 
         interest_points = self._round_support_moments(
             self._interest_points(analysis), analysis, structural_beam, supports
@@ -133,7 +138,7 @@ class BeamCalculator:
                 (
                     position,
                     self._verify_deformation(
-                        structural_beam, analysis, calculator, position
+                        structural_beam, service_analysis, calculator, position
                     ),
                 )
             )
@@ -463,20 +468,35 @@ class BeamCalculator:
         spans = self._beam.spans
         return [spans[0].start_pillar_id] + [span.end_pillar_id for span in spans]
 
-    def _build_loads(self) -> list[DistributedLoad]:
-        """Builds a list of distributed vertical loads for each span, combining permanent and variable loads."""
+    def _build_loads(self, quasi_permanent: bool = False) -> list[DistributedLoad]:
+        """Builds a list of distributed vertical loads for each span, combining permanent and variable loads.
+
+        Args:
+            quasi_permanent: Combine each span's loads with the quasi-permanent combination, reducing its variable load by its psi_2, for the deformation check; otherwise use the full permanent + variable load.
+
+        References:
+            ABNT NBR 6118:2026 — Section 11.8.3.1 (item a)
+            ABNT NBR 6118:2026 — Section 17.3.2.1.1
+        """
         loads: list[DistributedLoad] = []
         start_position = 0.0
         for i, span in enumerate(self._beam.spans):
             end_position = start_position + span.get_effective_length(
                 self._pillar_registry
             )
-            total_load = (
-                span.permanent_load + span.variable_load
-            )  # kN/m, permanent + variable as it is ELU
+            if quasi_permanent:
+                total_load = almost_permanent_combination_els(
+                    span.permanent_load, span.variable_load, span.psi_2
+                )  # kN/m
+                combination = f"quasi-permanent (psi_2 = {span.psi_2:.1f})"
+            else:
+                total_load = (
+                    span.permanent_load + span.variable_load
+                )  # kN/m, permanent + variable as it is ELU
+                combination = "total"
             load = DistributedLoad(start_position, end_position, total_load)
             log_operation(
-                f"Span {i}: permanent {span.permanent_load:.2f} kN/m, variable {span.variable_load:.2f} kN/m, total {total_load:.2f} kN/m"
+                f"Span {i}: permanent {span.permanent_load:.2f} kN/m, variable {span.variable_load:.2f} kN/m, {combination} {total_load:.2f} kN/m"
             )
             loads.append(load)
             start_position = end_position
@@ -617,6 +637,9 @@ class BeamCalculator:
         position: float,
     ) -> DeformationCheckResult:
         """Verifies the ELS deflection limit at a single interest point using its own span's loads.
+
+        Args:
+            analysis: The beam solved under the quasi-permanent combination (see ``_build_loads``).
 
         Returns:
             The passing verification at the point.

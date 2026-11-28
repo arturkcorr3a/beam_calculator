@@ -8,14 +8,17 @@ conservative 20×60 C25/CA50 single-span beam.
 import math
 import types
 from itertools import pairwise
+from typing import cast
 
 import pytest
 
+from src.analysis.beam_analysis import BeamAnalysis
 from src.analysis.model import BeamSupport, DistributedLoad
 from src.analysis.solver import analyse_beam
 from src.calculators import beam_calculator
 from src.calculators.beam_calculator import BeamCalculator
 from src.checkers.beam_deformation_checker import BeamDeformationChecker
+from src.checkers.deformation_check_result import DeformationCheckResult
 from src.config import APP_CONFIG
 from src.errors import DeformationLimitExceededError
 from src.loading.forces import LOAD_FACTOR
@@ -308,6 +311,15 @@ class TestBuildLoads:
         loads = bc._build_loads()  # pyright: ignore[reportPrivateUsage]
         assert_approx(
             loads[0].intensity, 12.0, "Load intensity should be perm + var (kN/m)"
+        )
+
+    def test_quasi_permanent_load_reduces_variable_part(self) -> None:
+        """Quasi-permanent intensity = permanent + psi_2 · variable (kN/m)."""
+        span = _make_span_stub(permanent_load=8.0, variable_load=4.0)
+        bc = BeamCalculator(_make_beam_stub(spans=[span]), {})  # type: ignore[arg-type]
+        loads = bc._build_loads(quasi_permanent=True)  # pyright: ignore[reportPrivateUsage]
+        assert_approx(
+            loads[0].intensity, 9.2, "Load intensity should be 8 + 0.3 · 4 (kN/m)"
         )
 
     def test_loads_cover_consecutive_spans(self) -> None:
@@ -1066,6 +1078,27 @@ class TestRunIntegration:
 
         assert beam_stub.reinforcement, (
             "run() should populate the beam's reinforcement list"
+        )
+
+    def test_run_checks_deformation_under_quasi_permanent_loads(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The stored deformation check uses the g + psi_2·q moment; the beam keeps the g + q analysis (kN.cm)."""
+        monkeypatch.setattr(APP_CONFIG, "pavement_concrete", Concrete.C25)
+        monkeypatch.setattr(APP_CONFIG, "pavement_steel", Steel.CA50)
+        span = _make_span_stub(permanent_load=15.0, variable_load=5.0, length_cm=500.0)
+        beam_stub = _make_beam_stub(spans=[span], beam_id="V_cqp")
+
+        BeamCalculator(beam_stub, _make_registry()).run()  # type: ignore[arg-type]
+
+        check = cast(DeformationCheckResult, span.deflection_check)
+        analysis = cast(BeamAnalysis, beam_stub.analysis)
+        moment = analysis.bending_moment(cast(float, span.deflection_position))
+        ratio = (15.0 + 0.3 * 5.0) / (15.0 + 5.0)
+        assert_approx(
+            check.service_moment,
+            abs(moment) * 100.0 * ratio,
+            "Service moment should be the g + q moment scaled by 16.5/20 (kN.cm)",
         )
 
     def test_run_skips_skin_reinforcement_up_to_60(

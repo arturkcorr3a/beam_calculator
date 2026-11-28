@@ -11,16 +11,18 @@ from src.properties.section_properties_calculator import (
 
 @dataclass(kw_only=True)
 class BeamDeformationChecker(DeformationChecker):
-    analysis: BeamAnalysis
+    analysis: BeamAnalysis  # beam solved under the quasi-permanent combination
     position: float  # cm — position along the beam length of the interest point
     psi_2: float  # quasi-permanent reduction factor of the variable load
 
     @property
     def service_moment(self) -> float:
-        """The service moment (kN.cm) at the interest point under service loads.
+        """The service moment (kN.cm) at the interest point under the quasi-permanent combination.
 
         References:
             ABNT NBR 6118:2014 — Section 17.3.1
+            ABNT NBR 6118:2026 — Section 11.8.3.1 (item a)
+            ABNT NBR 6118:2026 — Section 17.3.2.1.1
         """
         moment_kn_m = self.analysis.bending_moment(self.position)  # kN.m
         service_moment = abs(moment_kn_m) * 100.0  # kN.m -> kN.cm
@@ -38,10 +40,11 @@ class BeamDeformationChecker(DeformationChecker):
 
     @property
     def immediate_deflection(self) -> float:
-        """Immediate deflection (cm) at the interest point under service loads, scaled by the Branson stiffness ratio (I_gross / I_eq).
+        """Immediate deflection (cm) at the interest point under the quasi-permanent combination, scaled by the Branson stiffness ratio (I_gross / I_eq).
 
         References:
             ABNT NBR 6118:2014 — Section 17.3.2.1.1
+            ABNT NBR 6118:2026 — Section 11.8.3.1 (item a)
         """
         elastic_deflection = abs(self.analysis.deflection(self.position))  # cm
         gross_moment_of_inertia = section.moment_of_inertia(self.width, self.height)
