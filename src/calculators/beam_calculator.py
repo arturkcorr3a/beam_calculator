@@ -640,6 +640,7 @@ class BeamCalculator:
 
         Args:
             analysis: The beam solved under the quasi-permanent combination (see ``_build_loads``).
+
         Returns:
             The passing verification at the point.
 

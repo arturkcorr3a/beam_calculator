@@ -8,6 +8,7 @@ conservative 20×60 C25/CA50 single-span beam.
 import math
 import types
 from itertools import pairwise
+from typing import cast
 
 import pytest
 
@@ -17,6 +18,7 @@ from src.analysis.solver import analyse_beam
 from src.calculators import beam_calculator
 from src.calculators.beam_calculator import BeamCalculator
 from src.checkers.beam_deformation_checker import BeamDeformationChecker
+from src.checkers.deformation_check_result import DeformationCheckResult
 from src.config import APP_CONFIG
 from src.errors import DeformationLimitExceededError
 from src.loading.forces import LOAD_FACTOR
@@ -1081,35 +1083,22 @@ class TestRunIntegration:
     def test_run_checks_deformation_under_quasi_permanent_loads(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """The deformation check reads the g + psi_2·q analysis; the beam keeps the g + q one (kN.m)."""
+        """The stored deformation check uses the g + psi_2·q moment; the beam keeps the g + q analysis (kN.cm)."""
         monkeypatch.setattr(APP_CONFIG, "pavement_concrete", Concrete.C25)
         monkeypatch.setattr(APP_CONFIG, "pavement_steel", Steel.CA50)
         span = _make_span_stub(permanent_load=15.0, variable_load=5.0, length_cm=500.0)
         beam_stub = _make_beam_stub(spans=[span], beam_id="V_cqp")
-        checked: list[tuple[BeamAnalysis, float]] = []
-
-        def record(
-            self: BeamCalculator,
-            structural_beam: RectangularBeam,
-            analysis: BeamAnalysis,
-            rebar_calculator: object,
-            position: float,
-        ) -> None:
-            checked.append((analysis, position))
-
-        monkeypatch.setattr(BeamCalculator, "_verify_deformation", record)
 
         BeamCalculator(beam_stub, _make_registry()).run()  # type: ignore[arg-type]
 
-        service_analysis, position = checked[0]
+        check = cast(DeformationCheckResult, span.deflection_check)
+        analysis = cast(BeamAnalysis, beam_stub.analysis)
+        moment = analysis.bending_moment(cast(float, span.deflection_position))
         ratio = (15.0 + 0.3 * 5.0) / (15.0 + 5.0)
         assert_approx(
-            service_analysis.bending_moment(position),
-            beam_stub.analysis.bending_moment(position) * ratio,
-            "Service moment should be the g + q moment scaled by 16.5/20",
-        )
-        assert service_analysis is not beam_stub.analysis, (
-            "The beam should keep its g + q analysis"
+            check.service_moment,
+            abs(moment) * 100.0 * ratio,
+            "Service moment should be the g + q moment scaled by 16.5/20 (kN.cm)",
         )
 
     def test_run_skips_skin_reinforcement_up_to_60(
