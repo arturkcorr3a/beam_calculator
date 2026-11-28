@@ -107,6 +107,18 @@ class TestRun:
         assert (clamps.diameter, clamps.quantity) == (6.3, 2), "Two 6.3 mm clamps"
         assert_approx(clamps.width, 15.0, "Clamp width = stirrup inner width (cm)")
 
+    def test_keeps_the_values_that_sized_the_clamps(
+        self, calculator: AnchorageClampCalculator
+    ) -> None:
+        """R_sd = 75 kN, R_sc = 45 kN and A_sc = 45 / 43.48 cm², with 20 of 50 cm available"""
+        design = calculator.run().design
+        assert design is not None, "new clamps keep their design"
+        assert_approx(design.force_on_rebar, 75.0, "R_sd (kN)")
+        assert_approx(design.force_on_clamp, 45.0, "R_sc (kN)")
+        assert_approx(design.required_area, 45.0 / Steel.CA50.fyd, "A_sc (cm²)")
+        assert_approx(design.available_length, 20.0, "Available length (cm)")
+        assert_approx(design.necessary_length, 50.0, "Necessary length (cm)")
+
     def test_reuses_existing_clamps_with_enough_area(self) -> None:
         existing = Clamps(diameter=12.5, quantity=1, width=15.0, length=60.0)
         clamps = _make_calculator(existing_clamps=existing).run()

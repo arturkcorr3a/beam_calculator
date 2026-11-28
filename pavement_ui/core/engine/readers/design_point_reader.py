@@ -1,11 +1,15 @@
 """Read a design point (moment extreme) from its governing RebarCalculator."""
 
 from pavement_ui.core.engine.keys import m_from_cm
-from pavement_ui.core.engine.readers.reinforcement_reader import read_layers
+from pavement_ui.core.engine.readers.reinforcement_reader import (
+    read_clamp,
+    read_layers,
+)
 from pavement_ui.core.results.beam_design import AnchorageEntry
 from pavement_ui.core.results.beam_result import DesignPoint, PointKind, SupportMark
 from src.analysis.beam_analysis import BeamAnalysis
 from src.calculators.rebar_calculator import RebarCalculator
+from src.reinforcement.anchorage_summary import AnchorageSummary
 from src.reinforcement.reinforcement import Reinforcement
 
 _SUPPORT_TOLERANCE_M = 0.01  # a point within 1 cm of a support is on it
@@ -29,16 +33,30 @@ def _support_at(
     return None
 
 
+def _anchorage(
+    reinforcement: Reinforcement, summary: AnchorageSummary
+) -> AnchorageEntry:
+    """Return one side's anchorage lengths, with the layer's final hook and clamps on that side"""
+    left = summary.side == "left"
+    layer = reinforcement.chosen_bars[summary.layer_index]
+    first = layer.bars[0] if layer.bars else None
+    hooked = first is not None and (
+        first.left_hook_enabled if left else first.right_hook_enabled
+    )
+    return AnchorageEntry(
+        layer=summary.layer_index + 1,
+        left=left,
+        lb_cm=summary.basic_length,
+        lb_nec_cm=summary.necessary_length,
+        hooked=hooked,
+        clamps=read_clamp(layer.get_clamps(left)),
+    )
+
+
 def _anchorages(reinforcement: Reinforcement) -> tuple[AnchorageEntry, ...]:
     """Return the chosen layers' anchorage lengths, layers numbered from 1"""
     return tuple(
-        AnchorageEntry(
-            layer=summary.layer_index + 1,
-            left=summary.side == "left",
-            lb_cm=summary.basic_length,
-            lb_nec_cm=summary.necessary_length,
-        )
-        for summary in reinforcement.anchorages
+        _anchorage(reinforcement, summary) for summary in reinforcement.anchorages
     )
 
 

@@ -25,11 +25,22 @@ def _groups(layer: Layer) -> tuple[BarGroup, ...]:
     return tuple(BarGroup(n, d) for d, n in sorted(counter.items(), reverse=True))
 
 
-def _clamp(clamps: Clamps | None) -> ClampSpec | None:
-    """Map the engine's clamps of one side, or None when there are none."""
+def read_clamp(clamps: Clamps | None) -> ClampSpec | None:
+    """Map the engine's clamps of one side, with the values that sized them, or None when there are none."""
     if clamps is None:
         return None
-    return ClampSpec(clamps.quantity, clamps.diameter, clamps.length, clamps.width)
+    design = clamps.design
+    return ClampSpec(
+        quantity=clamps.quantity,
+        diameter_mm=clamps.diameter,
+        length_cm=clamps.length,
+        width_cm=clamps.width,
+        force_on_bars_kn=design.force_on_rebar if design else None,
+        force_on_clamps_kn=design.force_on_clamp if design else None,
+        required_area_cm2=design.required_area if design else None,
+        available_length_cm=design.available_length if design else None,
+        necessary_length_cm=design.necessary_length if design else None,
+    )
 
 
 def _hook(enabled: bool, length_cm: float) -> float | None:
@@ -49,8 +60,8 @@ def read_layers(reinforcement: Reinforcement) -> tuple[BarLayer, ...]:
             layer.layer_index + 1,
             layer.y_centroid_position,
             _groups(layer),
-            left_clamps=_clamp(layer.left_clamps),
-            right_clamps=_clamp(layer.right_clamps),
+            left_clamps=read_clamp(layer.left_clamps),
+            right_clamps=read_clamp(layer.right_clamps),
             left_hook_cm=_hook(
                 layer.bars[0].left_hook_enabled, layer.bars[0].left_hook_length
             ),

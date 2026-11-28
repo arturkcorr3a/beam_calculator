@@ -10,6 +10,7 @@ from enum import Enum
 from pavement_ui.core.results.beam_design import (
     AnchorageEntry,
     BarEntry,
+    ClampEntry,
     LoadEntry,
     SkinDesign,
     StirrupDesign,
@@ -161,6 +162,8 @@ class BeamResult:
         outline: Elevation without reinforcement; None when not drawn.
         section: Cross section without reinforcement; None when not drawn.
         bars: Detailed longitudinal bar runs, in mark order; empty before detailing.
+        clamps: Detailed clamp sets, in mark order; empty before detailing or
+            without clamps.
         sheet: Detailing sheet at 1:50 (elevation, bar rows, sections, bar
             schedule, notes and title block); None before detailing.
         height_raises: Raises of the pre-sized height made to pass the design,
@@ -181,6 +184,7 @@ class BeamResult:
     outline: VectorDrawing | None = None
     section: VectorDrawing | None = None
     bars: tuple[BarEntry, ...] = ()
+    clamps: tuple[ClampEntry, ...] = ()
     sheet: VectorDrawing | None = None
     height_raises: tuple[HeightRaiseInfo, ...] = ()
 
