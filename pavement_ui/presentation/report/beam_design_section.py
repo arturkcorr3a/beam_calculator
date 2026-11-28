@@ -3,8 +3,7 @@
 from pavement_ui.core.results.beam_design import AnchorageEntry
 from pavement_ui.core.results.beam_result import BeamResult
 from pavement_ui.core.results.materials import MaterialsInfo
-from pavement_ui.core.results.reinforcement import ClampSpec
-from pavement_ui.core.results.reinforcement import StirrupSpec
+from pavement_ui.core.results.reinforcement import ClampSpec, StirrupSpec
 from pavement_ui.presentation.formatting.elements import fmt_point_label
 from pavement_ui.presentation.formatting.numbers import fmt_number
 from pavement_ui.presentation.formatting.reinforcement import (
