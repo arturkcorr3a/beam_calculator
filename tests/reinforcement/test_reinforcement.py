@@ -194,6 +194,44 @@ class TestChoose:
         )
 
 
+class TestReAnchor:
+    """re_anchor keeps the chosen bars and redoes their anchorage for a new area."""
+
+    def test_requires_chosen_bars(self, reinforcement: Reinforcement) -> None:
+        with pytest.raises(EnginePreconditionError):
+            reinforcement.re_anchor(4.0)
+
+    def test_keeps_the_bars(self, reinforcement: Reinforcement) -> None:
+        """18 cm² gives 2φ32 + 1φ16 in two layers, kept for 16 cm²"""
+        reinforcement.set_required_area(18.0)
+        before = [_diameters(layer) for layer in reinforcement.chosen_bars]
+
+        reinforcement.re_anchor(16.0)
+
+        assert [_diameters(layer) for layer in reinforcement.chosen_bars] == before, (
+            "re-anchoring should keep the same bars in the same layers"
+        )
+        assert reinforcement.is_chosen is True, "the bars should stay chosen"
+
+    def test_anchorage_follows_the_new_area(self, reinforcement: Reinforcement) -> None:
+        """l_b,nec is proportional to A_s,calc / A_s,ef (NBR 6118 - 9.4.2.5)"""
+        reinforcement.set_required_area(18.0)
+        before = reinforcement.anchorages
+
+        reinforcement.re_anchor(16.0)
+
+        assert reinforcement.required_area == 16.0, "the new area should be kept"
+        assert len(reinforcement.anchorages) == len(before), (
+            "every layer and side should keep an anchorage summary"
+        )
+        for old, new in zip(before, reinforcement.anchorages, strict=True):
+            assert_approx(
+                new.necessary_length,
+                old.necessary_length * 16.0 / 18.0,
+                "l_b,nec should scale with the required area (cm)",
+            )
+
+
 class TestLayerCentroidPosition:
     """y_centroid_position is the layer height from the bottom face (cm)."""
 
