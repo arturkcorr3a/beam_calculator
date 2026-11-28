@@ -55,7 +55,7 @@ class ProjectSession:
 
     @property
     def last_success(self) -> DesignSuccess | None:
-        """Results of the last design, if it succeeded"""
+        """Results of the last design, if it succeeded and nothing changed since"""
         outcome = self.design.last_outcome
         return outcome if isinstance(outcome, DesignSuccess) else None
 
@@ -143,8 +143,14 @@ class ProjectSession:
     # --- Settings ---------------------------------------------------------------
 
     def update_config(self, config: ConfigValues, log: LogValues) -> None:
-        """Replace the settings and apply the log settings to the engine"""
+        """Replace the settings and apply the log settings to the engine
+
+        New design settings discard the last design's results; log settings alone
+        keep them.
+        """
         self._ensure_idle()
+        if config != self.config:
+            self._discard_results()
         self.config = config
         self.log = log
         self._engine.apply_log_settings(log)
@@ -245,9 +251,14 @@ class ProjectSession:
         if self.design.running:
             raise SessionBusyError("A design is running.")
 
+    def _discard_results(self) -> None:
+        """Forget the last design's outcome, which no longer matches the project"""
+        self.design = DesignState(running=self.design.running)
+
     def _set_records(self, records: PavementRecords) -> None:
         self.records = records
         self.validation = ValidationState()
+        self._discard_results()
         self._bus.publish(SessionEvent.RECORDS_CHANGED)
         self._bus.publish(SessionEvent.VALIDATION_CHANGED)
 

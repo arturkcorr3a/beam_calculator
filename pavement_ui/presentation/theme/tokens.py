@@ -16,6 +16,7 @@ BORDER_INPUT: Final = "#A9B1B9"
 # --- Text ---------------------------------------------------------------------
 TEXT: Final = "#1C2126"
 TEXT_MUTED: Final = "#545D66"
+TEXT_DISABLED: Final = "#9AA2AA"
 
 # --- Accent and states --------------------------------------------------------
 ACCENT: Final = "#1D5AA6"
