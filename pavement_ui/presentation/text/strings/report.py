@@ -159,8 +159,27 @@ COL_BEND: Final = "x da dobra (m)"
 COL_LEG: Final = "Perna (cm)"
 COL_WIDTH: Final = "Largura (cm)"
 
-# --- beam: 5 consumption ------------------------------------------------------
-CONSUMPTION: Final = "5. Consumo de materiais"
+# --- beam: 5 deflection -------------------------------------------------------
+BEAM_DEFLECTION: Final = "5. Verificação de deformação (ELS-DEF)"
+DEFLECTION_TEXT: Final = (
+    "Flecha no ponto de dimensionamento de maior flecha de cada vão. "
+    "f_∞ = (1 + α_f)·f_i "
+    "(NBR 6118 §17.3.2.1.2); limite ℓ/250 de aceitabilidade sensorial visual "
+    "(NBR 6118 Tabela 13.3)."
+)
+COL_MS: Final = "M_s (kN·m)"
+COL_MR: Final = "M_r (kN·m)"
+COL_STAGE: Final = "Estádio"
+COL_INERTIA: Final = "I_eq (cm⁴)"
+COL_IMMEDIATE: Final = "f_i (cm)"
+COL_LONG_TERM: Final = "f_∞ (cm)"
+COL_LIMIT: Final = "ℓ/250 (cm)"
+COL_VERDICT: Final = "Verificação"
+STAGE_I: Final = "I"
+STAGE_II: Final = "II"
+
+# --- beam: 6 consumption ------------------------------------------------------
+CONSUMPTION: Final = "6. Consumo de materiais"
 CONSUMPTION_TEXT: Final = "Valores líquidos, sem perdas."
 ROW_CONCRETE_VOLUME: Final = "Concreto"
 ROW_FORMWORK: Final = "Fôrma"

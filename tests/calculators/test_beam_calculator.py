@@ -568,11 +568,13 @@ class TestVerifyDeformation:
             compressed_reinforcement=compressed,
         )
 
-    def test_passes_silently_when_deformation_ok(
+    def test_returns_result_when_deformation_ok(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """_verify_deformation() returns None when checker.verify returns True."""
+        """_verify_deformation() returns the checker's result when checker.verify returns True."""
+        sentinel = object()
         monkeypatch.setattr(BeamDeformationChecker, "verify", lambda self, h: True)  # type: ignore
+        monkeypatch.setattr(BeamDeformationChecker, "result", lambda self: sentinel)  # type: ignore
 
         span = _make_span_stub()
         bc = BeamCalculator(_make_beam_stub(spans=[span]), {})  # type: ignore[arg-type]
@@ -583,7 +585,9 @@ class TestVerifyDeformation:
             self._make_rebar_calculator_stub(),  # type: ignore[arg-type]
             250.0,
         )
-        assert result is None, "_verify_deformation should return None on success"
+        assert result is sentinel, (
+            "_verify_deformation should return the checker's result on success"
+        )
 
     def test_raises_when_deformation_exceeds(
         self, monkeypatch: pytest.MonkeyPatch
@@ -625,6 +629,45 @@ class TestVerifyDeformation:
         assert_approx(error.immediate_deflection, 5.0, "immediate deflection (cm)")
         assert_approx(error.long_term_deflection, 15.0, "long-term deflection (cm)")
         assert_approx(error.acceptable_deflection, 1.0, "acceptable deflection (cm)")
+
+
+# ---------------------------------------------------------------------------
+# TestStoreDeflectionChecks
+# ---------------------------------------------------------------------------
+
+
+class TestStoreDeflectionChecks:
+    """Tests for _store_deflection_checks() — one governing check per span."""
+
+    @staticmethod
+    def _check(long_term_deflection: float) -> types.SimpleNamespace:
+        """Build a DeformationCheckResult stub with a long-term deflection (cm)."""
+        return types.SimpleNamespace(long_term_deflection=long_term_deflection)
+
+    def test_keeps_greatest_long_term_deflection_per_span(self) -> None:
+        """Each span keeps the check and position of its greatest f_∞ (cm)."""
+        spans = [_make_span_stub(length_cm=300.0), _make_span_stub(length_cm=200.0)]
+        bc = BeamCalculator(_make_beam_stub(spans=spans), {})  # type: ignore[arg-type]
+        support, first, second = self._check(0.0), self._check(0.8), self._check(0.3)
+
+        bc._store_deflection_checks(  # type: ignore[arg-type]  # pyright: ignore[reportPrivateUsage]
+            [(150.0, first), (299.99, support), (400.0, second)]  # type: ignore[list-item]
+        )
+
+        assert spans[0].deflection_check is first, "span 1 keeps its midspan check"
+        assert_approx(spans[0].deflection_position, 150.0, "span 1 point (cm)")
+        assert spans[1].deflection_check is second, "span 2 keeps its own check"
+        assert_approx(spans[1].deflection_position, 400.0, "span 2 point (cm)")
+
+    def test_span_without_point_gets_none(self) -> None:
+        """A span with no checked point keeps no check."""
+        spans = [_make_span_stub(length_cm=300.0), _make_span_stub(length_cm=200.0)]
+        bc = BeamCalculator(_make_beam_stub(spans=spans), {})  # type: ignore[arg-type]
+
+        bc._store_deflection_checks([(150.0, self._check(0.8))])  # type: ignore[list-item]  # pyright: ignore[reportPrivateUsage, reportArgumentType]
+
+        assert spans[1].deflection_check is None, "span 2 has no check"
+        assert spans[1].deflection_position is None, "span 2 has no point"
 
 
 # ---------------------------------------------------------------------------
@@ -807,6 +850,9 @@ class TestRunBySpan:
         )
         monkeypatch.setattr(BeamCalculator, "_store_reinforcement", store_reinforcement)
         monkeypatch.setattr(BeamCalculator, "_verify_deformation", verify_deformation)
+        monkeypatch.setattr(
+            BeamCalculator, "_store_deflection_checks", verify_deformation
+        )
         monkeypatch.setattr(beam_calculator, "coordinate_span", coordinate_span)
         monkeypatch.setattr(BeamCalculator, "_outer_supports", _no_outer_supports)
         monkeypatch.setattr(Stirrups, "distribute", distribute)
@@ -900,6 +946,9 @@ class TestRunBySpan:
         )
         monkeypatch.setattr(BeamCalculator, "_store_reinforcement", store_reinforcement)
         monkeypatch.setattr(BeamCalculator, "_verify_deformation", verify_deformation)
+        monkeypatch.setattr(
+            BeamCalculator, "_store_deflection_checks", verify_deformation
+        )
         monkeypatch.setattr(beam_calculator, "coordinate_span", coordinate_span)
         monkeypatch.setattr(BeamCalculator, "_outer_supports", _no_outer_supports)
         monkeypatch.setattr(Stirrups, "distribute", verify_deformation)
@@ -964,6 +1013,7 @@ class TestRunBySpan:
         )
         monkeypatch.setattr(BeamCalculator, "_store_reinforcement", do_nothing)
         monkeypatch.setattr(BeamCalculator, "_verify_deformation", do_nothing)
+        monkeypatch.setattr(BeamCalculator, "_store_deflection_checks", do_nothing)
         monkeypatch.setattr(beam_calculator, "coordinate_span", do_nothing)
         monkeypatch.setattr(BeamCalculator, "_outer_supports", _no_outer_supports)
         monkeypatch.setattr(Stirrups, "distribute", do_nothing)
@@ -1095,6 +1145,32 @@ class TestRunIntegration:
             span.characteristic_shear_force * LOAD_FACTOR,
             span.stirrups.calculator.design_shear_force,
             "Vsd of the stirrups should be Vk times the load factor (kN)",
+        )
+
+    def test_run_keeps_deflection_check_per_span(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """run() keeps the span's passing ELS-DEF check at midspan, with the limit l/250 (cm)."""
+        monkeypatch.setattr(APP_CONFIG, "pavement_concrete", Concrete.C25)
+        monkeypatch.setattr(APP_CONFIG, "pavement_steel", Steel.CA50)
+        span = _make_span_stub(permanent_load=15.0, variable_load=5.0, length_cm=500.0)
+        beam_stub = _make_beam_stub(spans=[span], beam_id="V_integration")
+
+        BeamCalculator(beam_stub, _make_registry()).run()  # type: ignore[arg-type]
+
+        check = span.deflection_check
+        assert check is not None, "run() should keep the span's deflection check"
+        assert check.passes, "the modest beam passes ELS-DEF"
+        assert_approx(check.span, 500.0, "check span (cm)")
+        assert_approx(check.acceptable_deflection, 2.0, "limit l/250 (cm)")
+        assert_approx(
+            span.deflection_position,
+            250.0,
+            "midspan governs the deflection (cm)",
+            abs_tol=1.0,
+        )
+        assert check.long_term_deflection > check.immediate_deflection > 0, (
+            "creep adds to the immediate deflection (cm)"
         )
 
     def test_run_scales_stirrups_along_span(

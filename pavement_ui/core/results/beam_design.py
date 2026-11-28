@@ -1,4 +1,4 @@
-"""Read models of a beam's design details shown in its report: loads, stirrups, anchorage."""
+"""Read models of a beam's design details shown in its report: loads, stirrups, anchorage, deflection."""
 
 from dataclasses import dataclass
 from enum import Enum
@@ -87,6 +87,40 @@ class SkinDesign:
     spacing_cm: float
     band_start_cm: float
     band_end_cm: float
+
+
+@dataclass(frozen=True, slots=True)
+class SpanDeflection:
+    """Excessive deformation verification (ELS-DEF) at the span's design point of greatest deflection
+
+    Attributes:
+        position_m: Position of the point from the beam start (m).
+        span_cm: Effective span the limit is taken from (cm).
+        d_cm: Effective depth (cm).
+        ms_knm: Service moment Ms (kN·m).
+        mr_knm: Cracking moment Mr (kN·m).
+        cracked: Whether Ms exceeds Mr (stage II).
+        inertia_eq_cm4: Equivalent moment of inertia (cm⁴).
+        immediate_cm: Immediate deflection (cm).
+        long_term_cm: Total deflection at t = ∞ (cm).
+        limit_cm: Limit l/250 (cm).
+        passes: Whether the long-term deflection is within the limit.
+
+    References:
+        ABNT NBR 6118:2026 — Section 17.3.2
+    """
+
+    position_m: float
+    span_cm: float
+    d_cm: float
+    ms_knm: float
+    mr_knm: float
+    cracked: bool
+    inertia_eq_cm4: float
+    immediate_cm: float
+    long_term_cm: float
+    limit_cm: float
+    passes: bool
 
 
 @dataclass(frozen=True, slots=True)
