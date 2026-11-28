@@ -9,6 +9,7 @@ from unittest.mock import PropertyMock, patch
 import pytest
 
 from src.calculators.anchorage_calculator import AnchorageCalculator
+from src.calculators.anchorage_clamp_calculator import AnchorageClampCalculator
 from src.config import APP_CONFIG
 from src.errors import (
     AnchorageLengthError,
@@ -713,8 +714,16 @@ def _make_clamp_ac(
     supports: list[Support],
     effective_depth: float | None = 40.0,
     center: float = _CLAMP_CENTER,
+    support_shears: tuple[float, float] | None = None,
 ) -> AnchorageCalculator:
-    """Construct an AnchorageCalculator whose reinforcement stub can build clamps"""
+    """Construct an AnchorageCalculator whose reinforcement stub can build clamps
+
+    The design shear is 100 kN at every support unless ``support_shears`` gives one per support (kN).
+    """
+
+    def support_design_shear(support_index: int) -> float:
+        return 100.0 if support_shears is None else support_shears[support_index]
+
     reinforcement = types.SimpleNamespace(
         chosen_bars=[layer],
         is_bottom_reinforcement=True,
@@ -728,7 +737,9 @@ def _make_clamp_ac(
         span_moment=None,
         layer_moment_band=_unstaggered,
         effective_depth=effective_depth,
+        stress_block_depth=None,
         design_shear=100.0,
+        support_design_shear=support_design_shear,
         stirrup_inner_width=_STIRRUP_INNER_WIDTH,
         effective_covering=lambda: _EFFECTIVE_COVERING,
         clamps_fit=_always_fits,
@@ -848,7 +859,8 @@ class TestClampFallback:
             side_effect=AnchorageCalculator._build_clamp_calculator,  # pyright: ignore[reportPrivateUsage]
         ) as build:
             ac.run(available_space=_TIGHT_SPACE, left=True, allow_clamp=True)
-        _, available_length, _ = build.call_args.args
+        _, support_index, available_length, _ = build.call_args.args
+        assert support_index == 0, "Clamps sit in the left end support"
         assert_approx(available_length, 15.7, "Hook-adjusted length (cm)")
 
     def test_reuses_side_clamps_with_enough_area(
@@ -902,6 +914,25 @@ class TestClampFallback:
         ):
             ac.run(available_space=_TIGHT_SPACE, left=True, allow_clamp=True)
 
+    @pytest.mark.parametrize(("left", "expected"), [(True, 60.0), (False, 90.0)])
+    def test_clamps_use_the_supports_shear(
+        self,
+        layer_16mm_good: Layer,
+        wide_supports: list[Support],
+        left: bool,
+        expected: float,
+    ) -> None:
+        """R_sd takes V_Sd at the support the clamps sit in, not the span's 100 kN"""
+        ac = _make_clamp_ac(layer_16mm_good, wide_supports, support_shears=(60.0, 90.0))
+        with patch(
+            "src.calculators.anchorage_calculator.AnchorageClampCalculator",
+            wraps=AnchorageClampCalculator,
+        ) as calculator:
+            ac.run(available_space=_TIGHT_SPACE, left=left, allow_clamp=True)
+        assert_approx(
+            calculator.call_args.kwargs["design_shear"], expected, "V_Sd (kN)"
+        )
+
     def test_missing_effective_depth_raises(
         self, layer_16mm_good: Layer, wide_supports: list[Support]
     ) -> None:
@@ -921,7 +952,9 @@ _INNER_SUPPORT = Support(300.0, 290.0, 310.0)
 _RIGHT_SUPPORT = Support(_SUPPORT_BEAM_LENGTH, 590.0, 610.0)
 _SUPPORT_EFFECTIVE_DEPTH = 40.0  # cm
 _SUPPORT_STRESS_BLOCK_DEPTH = 8.0  # cm
-_SUPPORT_DESIGN_SHEAR = 100.0  # kN
+# kN; F_sd / f_yd = (28 / 40) 150 / 43.48 = 2.41 cm² is above A_s,ef = 2 cm², so
+# the outer supports anchor the whole area unless a test gives a smaller V_Sd
+_SUPPORT_DESIGN_SHEAR = 150.0
 _SUPPORT_SPAN_MOMENT = 50.0  # kN.m
 
 
@@ -934,12 +967,21 @@ def _make_support_ac(
     span_moment: float | None = _SUPPORT_SPAN_MOMENT,
     required_area: float = 2.0,
     area: float = 2.0,
+    support_shears: tuple[float, float, float] | None = None,
 ) -> AnchorageCalculator:
     """Construct an AnchorageCalculator on a two-span 600 cm beam (a_l = 28 cm)
 
     The supports are the outer left one (20 cm wide by default), an inner one at
-    300 cm (290-310) and the outer right one (590-610).
+    300 cm (290-310) and the outer right one (590-610). The design shear is
+    _SUPPORT_DESIGN_SHEAR at every support unless ``support_shears`` gives one per
+    support (kN).
     """
+
+    def support_design_shear(support_index: int) -> float:
+        if support_shears is None:
+            return _SUPPORT_DESIGN_SHEAR
+        return support_shears[support_index]
+
     supports = [
         left_support or Support(0.0, -10.0, 10.0),
         _INNER_SUPPORT,
@@ -961,6 +1003,7 @@ def _make_support_ac(
         effective_depth=_SUPPORT_EFFECTIVE_DEPTH,
         stress_block_depth=_SUPPORT_STRESS_BLOCK_DEPTH,
         design_shear=_SUPPORT_DESIGN_SHEAR,
+        support_design_shear=support_design_shear,
         stirrup_inner_width=_STIRRUP_INNER_WIDTH,
         effective_covering=lambda: _EFFECTIVE_COVERING,
         clamps_fit=_always_fits,
@@ -1028,13 +1071,10 @@ class TestOuterSupportAnchorageLength:
         ac = _make_support_ac(layer_16mm_good, 30.0)
         ac.left = True
         with patch.object(
-            AnchorageCalculator,
-            "necessary_anchorage_length",
-            new_callable=PropertyMock,
-            return_value=5.0,
+            AnchorageCalculator, "outer_support_necessary_length", return_value=5.0
         ):
             assert_approx(
-                ac.outer_support_anchorage_length, 12.8, "r + 5.5φ governs (cm)"
+                ac.outer_support_anchorage_length(0), 12.8, "r + 5.5φ governs (cm)"
             )
 
     def test_absolute_minimum_leg(self, layer_16mm_good: Layer) -> None:
@@ -1042,10 +1082,7 @@ class TestOuterSupportAnchorageLength:
         ac.left = True
         with (
             patch.object(
-                AnchorageCalculator,
-                "necessary_anchorage_length",
-                new_callable=PropertyMock,
-                return_value=1.0,
+                AnchorageCalculator, "outer_support_necessary_length", return_value=1.0
             ),
             patch.object(Steel, "bend_pin_diameter", return_value=0.0),
             patch.object(
@@ -1055,15 +1092,111 @@ class TestOuterSupportAnchorageLength:
                 return_value=1.0,
             ),
         ):
-            assert_approx(ac.outer_support_anchorage_length, 6.0, "6 cm governs (cm)")
+            assert_approx(
+                ac.outer_support_anchorage_length(0), 6.0, "6 cm governs (cm)"
+            )
 
     def test_necessary_length_leg(self, layer_16mm_good: Layer) -> None:
         ac = _make_support_ac(layer_16mm_good, 30.0)
         ac.left = True
         assert_approx(
-            ac.outer_support_anchorage_length,
-            ac.necessary_anchorage_length,
+            ac.outer_support_anchorage_length(0),
+            ac.outer_support_necessary_length(0),
             "l_b,nec governs for a straight 16 mm bar (cm)",
+        )
+
+
+class TestOuterSupportNecessaryLength:
+    """Tests for l_b,nec inside an outer support, with A_s,calc for the support (NBR 6118 18.3.2.4)."""
+
+    @staticmethod
+    def _length_for(ac: AnchorageCalculator, calculated_area: float) -> float:
+        """Straight-bar l_b,nec for an A_s,calc on the layer's A_s,ef = 2.01 cm² (one φ16) (cm)"""
+        return max(
+            ac.basic_anchorage_length * calculated_area / ac.layer.area,
+            ac.min_anchorage_length,
+        )
+
+    def test_force_governs(self, layer_16mm_good: Layer) -> None:
+        """V_Sd = 80 kN: F_sd / f_yd = (28 / 40) 80 / 43.48 = 1.29 cm² > 2 / 3 cm²"""
+        ac = _make_support_ac(layer_16mm_good, 30.0, support_shears=(80.0, 0.0, 0.0))
+        ac.left = True
+        expected = self._length_for(ac, 0.7 * 80.0 / Steel.CA50.fyd)  # cm
+        assert_approx(
+            ac.outer_support_necessary_length(0), expected, "F_sd / f_yd (cm)"
+        )
+
+    def test_uses_the_supports_own_shear(self, layer_16mm_good: Layer) -> None:
+        """The right support's V_Sd = 80 kN, not the left one's 150 kN"""
+        ac = _make_support_ac(layer_16mm_good, 570.0, support_shears=(150.0, 0.0, 80.0))
+        ac.left = False
+        expected = self._length_for(ac, 0.7 * 80.0 / Steel.CA50.fyd)  # cm
+        assert_approx(
+            ac.outer_support_necessary_length(2), expected, "V_Sd at support 2 (cm)"
+        )
+
+    def test_span_share_governs(self, layer_16mm_good: Layer) -> None:
+        """V_Sd = 10 kN: F_sd / f_yd = 0.16 cm² < A_s,vão / 3 = 0.67 cm²"""
+        ac = _make_support_ac(layer_16mm_good, 30.0, support_shears=(10.0, 0.0, 0.0))
+        ac.left = True
+        expected = self._length_for(ac, 2.0 / 3)  # cm
+        assert_approx(
+            ac.outer_support_necessary_length(0), expected, "A_s,vão / 3 (cm)"
+        )
+
+    def test_uses_the_layers_own_area(self, layer_16mm_good: Layer) -> None:
+        """6 cm² of bars, 2.01 cm² in this layer: it anchors F_sd / f_yd = 1.29 cm² alone"""
+        ac = _make_support_ac(
+            layer_16mm_good,
+            30.0,
+            required_area=3.0,
+            area=6.0,
+            support_shears=(80.0, 0.0, 0.0),
+        )
+        ac.left = True
+        expected = self._length_for(ac, 0.7 * 80.0 / Steel.CA50.fyd)  # cm
+        assert_approx(
+            ac.outer_support_necessary_length(0), expected, "A_s,ef of the layer (cm)"
+        )
+
+    def test_capped_at_the_bars_area(self, layer_16mm_good: Layer) -> None:
+        """F_sd / f_yd = 2.41 cm² is above A_s,ef = 2.01 cm², so the bars anchor their whole area"""
+        ac = _make_support_ac(layer_16mm_good, 30.0)
+        ac.left = True
+        assert_approx(
+            ac.outer_support_necessary_length(0),
+            ac.basic_anchorage_length,
+            "A_s,calc = A_s,ef (cm)",
+        )
+
+    def test_without_span_moment_uses_required_area(
+        self, layer_16mm_good: Layer
+    ) -> None:
+        """Bars sized for the support itself anchor their required area"""
+        ac = _make_support_ac(
+            layer_16mm_good,
+            30.0,
+            span_moment=None,
+            required_area=1.0,
+            support_shears=(80.0, 0.0, 0.0),
+        )
+        ac.left = True
+        assert_approx(
+            ac.outer_support_necessary_length(0),
+            ac.necessary_anchorage_length,
+            "Section's l_b,nec (cm)",
+        )
+
+    def test_section_length_keeps_the_required_area(
+        self, layer_16mm_good: Layer
+    ) -> None:
+        """A small V_Sd does not shorten the span's own l_b,nec"""
+        ac = _make_support_ac(layer_16mm_good, 30.0, support_shears=(10.0, 0.0, 0.0))
+        ac.left = True
+        assert_approx(
+            ac.necessary_anchorage_length,
+            ac.basic_anchorage_length,
+            "A_s,nec / A_s,ef = 1 (cm)",
         )
 
 
@@ -1078,7 +1211,7 @@ class TestRunOuterSupport:
         )
         clamps = ac.run(available_space=47.0, left=True, allow_clamp=True)
         ac.left = True
-        expected = 10.0 + ac.outer_support_anchorage_length  # cm
+        expected = 10.0 + ac.outer_support_anchorage_length(0)  # cm
         assert clamps is None, "No clamps when straight bars fit"
         for bar in layer_16mm_good.bars:
             assert not bar.left_hook_enabled, "Straight bars fit without hooks"
@@ -1096,6 +1229,26 @@ class TestRunOuterSupport:
         for bar in layer_16mm_good.bars:
             assert bar.left_hook_enabled, "Bars need hooks to fit"
             assert_approx(bar.left_length, expected, "Face distance + room (cm)")
+
+    def test_small_shear_lets_straight_bars_fit(self, layer_16mm_good: Layer) -> None:
+        """Room 50 cm: l_b = 53.4 cm needs hooks, but (28 / 40) 80 / 43.48 = 1.29 cm² of 2 cm² needs 34.4 cm"""
+        ac = _make_support_ac(
+            layer_16mm_good,
+            40.0,
+            left_support=Support(0.0, -26.25, 26.25),
+            support_shears=(80.0, 0.0, 0.0),
+        )
+        clamps = ac.run(available_space=37.0, left=True, allow_clamp=True)
+        necessary = ac.outer_support_necessary_length(0)  # cm
+        assert clamps is None, "No clamps"
+        for bar in layer_16mm_good.bars:
+            assert not bar.left_hook_enabled, "Straight bars fit"
+            assert_approx(
+                bar.left_length, 13.75 + necessary, "Face distance + l_b,nec (cm)"
+            )
+        assert_approx(
+            ac.summaries[0].necessary_length, necessary, "Summary keeps the support's"
+        )
 
     def test_clamps_complete_anchorage(self, layer_16mm_good: Layer) -> None:
         """Support -10..10: room 17.5 cm, 15.7 cm with the hook cover"""
@@ -1124,7 +1277,7 @@ class TestRunOuterSupport:
             side_effect=AnchorageCalculator._build_clamp_calculator,  # pyright: ignore[reportPrivateUsage]
         ) as build:
             clamps = ac.run(available_space=37.0, left=True, allow_clamp=True)
-        _, available_length, necessary_length = build.call_args.args
+        _, _, available_length, necessary_length = build.call_args.args
         assert_approx(available_length, 41.2, "Hook-adjusted room (cm)")
         assert_approx(
             necessary_length, 42.19, "Hooked length past the face (cm)", abs_tol=0.01
@@ -1170,6 +1323,76 @@ class TestRunOuterSupport:
         assert layer_16mm_good.right_clamps is clamps, "Clamps stored on the right"
         for bar in layer_16mm_good.bars:
             assert_approx(bar.right_length, 20.0 + 15.7, "Face distance + room (cm)")
+
+
+_END_SUPPORT = Support(0.0, -15.0, 15.0)  # room 30 - 2.5 = 27.5 cm
+
+
+@pytest.mark.usefixtures("nominal_covering_3cm")
+class TestRunIntoEndSupport:
+    """Tests for run() anchoring the bars inside the end support with its own l_b,nec when Section 18.3.2.3.1 does not fit.
+
+    Section at 50 cm, 35 cm from the face: A = 50 - 28 = 22 cm stays short of the face
+    at 15 cm, and the 62 cm up to the beam's end are less than l_b + a_l = 81.4 cm
+    (65.4 cm hooked, against 60.2 cm of hooked space).
+    """
+
+    def test_straight_bars_without_clamps(self, layer_16mm_good: Layer) -> None:
+        """V_Sd = 40 kN: A_s,vão / 3 = 0.67 cm² of 2.01 cm² needs 17.7 cm, inside the 27.5 cm room"""
+        ac = _make_support_ac(
+            layer_16mm_good,
+            50.0,
+            left_support=_END_SUPPORT,
+            support_shears=(40.0, 0.0, 0.0),
+        )
+        clamps = ac.run(available_space=62.0, left=True, allow_clamp=True)
+        assert clamps is None, "The bars anchor inside the support without clamps"
+        for bar in layer_16mm_good.bars:
+            assert not bar.left_hook_enabled, "Straight bars fit inside the support"
+            assert_approx(
+                bar.left_length,
+                35.0 + ac.outer_support_anchorage_length(0),
+                "Face distance + length past the face (cm)",
+            )
+        assert_approx(
+            ac.summaries[0].necessary_length,
+            ac.outer_support_necessary_length(0),
+            "Summary keeps the support's l_b,nec (cm)",
+        )
+
+    def test_only_when_clamps_are_allowed(self, layer_16mm_good: Layer) -> None:
+        """The first pass still refuses bars that do not fit before the beam's end"""
+        ac = _make_support_ac(
+            layer_16mm_good,
+            50.0,
+            left_support=_END_SUPPORT,
+            support_shears=(40.0, 0.0, 0.0),
+        )
+        with pytest.raises(AnchorageLengthError, match="even with hooks"):
+            ac.run(available_space=62.0, left=True)
+
+    def test_clamps_complete_the_support_length(self, layer_16mm_good: Layer) -> None:
+        """A_s,calc = A_s,ef: the hooked 37.4 cm do not fit in 27.5 + 3 - 4.8 = 25.7 cm"""
+        ac = _make_support_ac(layer_16mm_good, 50.0, left_support=_END_SUPPORT)
+        with patch.object(
+            AnchorageCalculator,
+            "_build_clamp_calculator",
+            autospec=True,
+            side_effect=AnchorageCalculator._build_clamp_calculator,  # pyright: ignore[reportPrivateUsage]
+        ) as build:
+            clamps = ac.run(available_space=62.0, left=True, allow_clamp=True)
+        assert isinstance(clamps, Clamps), "Clamps complete the anchorage"
+        _, support_index, available_length, necessary_length = build.call_args.args
+        assert support_index == 0, "Clamps sit in the end support"
+        assert_approx(available_length, 25.7, "Hooked space inside the support (cm)")
+        assert_approx(
+            necessary_length,
+            ac.outer_support_anchorage_length(0),
+            "max(l_b,nec, r + 5.5φ, 6 cm) with hooks (cm)",
+        )
+        for bar in layer_16mm_good.bars:
+            assert bar.left_hook_enabled, "Clamped bars keep their hooks"
+            assert_approx(bar.left_length, 35.0 + 25.7, "Face distance + space (cm)")
 
 
 @pytest.mark.usefixtures("nominal_covering_3cm")
@@ -1224,7 +1447,8 @@ class TestRunInnerSupport:
             side_effect=AnchorageCalculator._build_clamp_calculator,  # pyright: ignore[reportPrivateUsage]
         ) as build:
             ac.run(available_space=30.0, left=False, allow_clamp=True)
-        _, available_length, necessary_length = build.call_args.args
+        _, support_index, available_length, necessary_length = build.call_args.args
+        assert support_index == 1, "Clamps sit in the inner support"
         assert_approx(available_length, 8.2, "Length past the face (cm)")
         assert_approx(necessary_length, 16.0, "10φ needed past the face (cm)")
 
@@ -1267,7 +1491,7 @@ class TestSupportAnchorageLength:
         length = ac.support_anchorage_length(0, left=True)
         assert_approx(
             length,
-            140.0 + ac.outer_support_anchorage_length,
+            140.0 + ac.outer_support_anchorage_length(0),
             "Face distance + max(l_b,nec, r + 5.5φ, 6 cm) (cm)",
         )
 
@@ -1298,7 +1522,7 @@ class TestAnchorIntoSupport:
             layer_16mm_good, 150.0, left_support=Support(0.0, -40.0, 40.0)
         )
         ac.anchor_into_support(0, 147.0, left=True, allow_clamp=False)
-        expected = 110.0 + ac.outer_support_anchorage_length  # cm
+        expected = 110.0 + ac.outer_support_anchorage_length(0)  # cm
         for bar in layer_16mm_good.bars:
             assert_approx(bar.left_length, expected, "Face distance + past face (cm)")
 

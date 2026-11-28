@@ -4,7 +4,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 
 from src.calculators.support_bars import SpanRange, span_reinforcement
-from src.loading.forces import design_effort_elu
+from src.calculators.support_tension import outer_support_force
 from src.logger import log_operation, log_property
 from src.reinforcement.reinforcement import Reinforcement
 from src.structural_elements.rectangular_beam import RectangularBeam
@@ -37,38 +37,6 @@ class OuterSupport:
     moment_shift: float
     stirrup_diameter: float
     moment_zeros: tuple[float, ...] = ()
-
-
-def outer_support_force(
-    support_moment: float,
-    effective_depth: float,
-    stress_block_depth: float,
-    moment_shift: float,
-    design_shear: float,
-) -> float:
-    """Calculate the tensile force the bars must resist at an end support
-
-    The design moment over the lever arm, counted only when it tensions the bars, plus the shear force times the moment shift over the effective depth. There is no axial force in this work.
-
-    Args:
-        support_moment: Characteristic bending moment on the support (kN.m),
-            positive when it tensions the bars.
-        effective_depth: Effective depth d (cm).
-        stress_block_depth: Rectangular stress block depth y (cm); the lever
-            arm is d minus half of it.
-        moment_shift: Moment shift a_l (cm).
-        design_shear: Design shear force V_Sd at the support (kN).
-
-    Returns:
-        Force F_sd in kN.
-
-    References:
-        ABNT NBR 6118:2026 — Section 18.3.2.4-b
-    """
-    design_moment = design_effort_elu(support_moment * 100)  # kN.cm
-    lever_arm = effective_depth - stress_block_depth / 2  # cm
-    shear_force = (moment_shift / effective_depth) * design_shear  # kN
-    return max(design_moment / lever_arm, 0.0) + shear_force
 
 
 def anchor_outer_supports(

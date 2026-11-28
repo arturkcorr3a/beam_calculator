@@ -3,14 +3,13 @@
 from collections.abc import Sequence
 from dataclasses import dataclass
 
+from src.calculators.support_tension import (
+    ZERO_MOMENT_TOLERANCE,
+    support_area_share,
+)
 from src.errors import EnginePreconditionError, SupportBarsShortError
 from src.logger import log_operation, log_property
 from src.reinforcement.reinforcement import END_SUPPORT_TOLERANCE, Reinforcement
-
-ZERO_MOMENT_TOLERANCE = 1e-3  # kN.m, support moments up to this are read as null
-LARGE_NEGATIVE_SUPPORT_RATIO = 0.5  # |M_apoio| / M_vão above which 1/4 applies
-SHARE_SMALL_SUPPORT_MOMENT = 1 / 3
-SHARE_LARGE_NEGATIVE_SUPPORT_MOMENT = 1 / 4
 
 
 @dataclass(frozen=True, slots=True)
@@ -28,28 +27,6 @@ class SpanRange:
     end: float
     start_support_index: int
     end_support_index: int
-
-
-def support_area_share(support_moment: float, span_moment: float) -> float:
-    """Return the share of the span's area the bars carried to a support must reach
-
-    One quarter when the support moment is negative and its absolute value exceeds half the span moment; one third when it is null or a smaller negative one.
-
-    Args:
-        support_moment: Characteristic moment on the support (kN.m), null or
-            negative; a positive one is not covered by this rule.
-        span_moment: Characteristic maximum positive moment of the span (kN.m).
-
-    References:
-        ABNT NBR 6118:2026 — Section 18.3.2.4-c
-    """
-    is_large_negative = (
-        support_moment < 0
-        and abs(support_moment) > LARGE_NEGATIVE_SUPPORT_RATIO * span_moment
-    )
-    if is_large_negative:
-        return SHARE_LARGE_NEGATIVE_SUPPORT_MOMENT
-    return SHARE_SMALL_SUPPORT_MOMENT
 
 
 def carry_span_bars_to_supports(

@@ -9,8 +9,8 @@ import pytest
 from src.calculators.support_bars import (
     SpanRange,
     carry_span_bars_to_supports,
-    support_area_share,
 )
+from src.calculators.support_tension import support_area_share
 from src.errors import SupportBarsShortError
 from src.properties.steel import Steel
 from src.reinforcement.layer import Layer

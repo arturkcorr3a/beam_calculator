@@ -161,14 +161,15 @@ class TestBarPath:
                 assert difference < count, (
                     f"{run.mark}: drawn {difference:.2f} cm off the cut length"
                 )
-        assert hooks == 65, (
-            "t_concreto2 has 65 hooks (66 in ED §9, before the span bars were "
+        assert hooks == 54, (
+            "t_concreto2 has 54 hooks (66 in ED §9, before the span bars were "
             "carried to the supports; 72 before the support moments were rounded, "
             "NBR 6118 14.6.3; 70 before the wall load discounted the beam height; "
             "69 before the bars were staggered by layer; 68 after that; 69 again "
             "once φ22 and φ40 left the available sizes, patch 27; 68 once the span "
             "bars ran up to the end pillar's outer face, patch 30; 65 once bars "
-            "running past an end support were anchored inside it, patch 32)"
+            "running past an end support were anchored inside it, patch 32; 54 once "
+            "l_b,nec in the end supports used F_sd / f_yd, patch 33)"
         )
 
 

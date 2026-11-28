@@ -116,6 +116,29 @@ class TestPureHelpers:
             "Before choosing bars the reinforcement area should be zero"
         )
 
+    def test_support_design_shear_given(self, beam_double: RectangularBeam) -> None:
+        reinforcement = Reinforcement(
+            beam_double,
+            is_bottom_reinforcement=True,
+            center_position=250.0,
+            support_shears=(90.0, 120.0),
+        )
+        reinforcement.design_shear = 150.0  # kN
+        assert reinforcement.support_design_shear(1) == 120.0, (
+            "The support's own V_Sd is used (kN)"
+        )
+
+    def test_support_design_shear_falls_back(
+        self, reinforcement: Reinforcement
+    ) -> None:
+        assert reinforcement.support_design_shear(0) is None, (
+            "Without shears, V_Sd is unknown"
+        )
+        reinforcement.design_shear = 150.0  # kN
+        assert reinforcement.support_design_shear(0) == 150.0, (
+            "Without the support's V_Sd, the span's design shear is used (kN)"
+        )
+
 
 class TestChoose:
     """Tests for the required-area guard and the full selection path."""

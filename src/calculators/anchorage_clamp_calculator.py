@@ -110,7 +110,9 @@ class AnchorageClampCalculator:
         """
         # PAPER
         force_on_rebar = (self.moment_shift / self.effective_depth) * self.design_shear
-        log_property(f"Force on rebar (R_sd) = {force_on_rebar:.2f} kN")
+        log_property(
+            f"Force on rebar (R_sd = (a_l / d) V_Sd, V_Sd = {self.design_shear:.2f} kN) = {force_on_rebar:.2f} kN"
+        )
         return force_on_rebar
 
     def _calculate_force_on_clamp(self, force_on_rebar: float) -> float:
