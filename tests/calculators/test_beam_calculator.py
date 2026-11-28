@@ -11,6 +11,7 @@ from itertools import pairwise
 
 import pytest
 
+from src.analysis.beam_analysis import BeamAnalysis
 from src.analysis.model import BeamSupport, DistributedLoad
 from src.analysis.solver import analyse_beam
 from src.calculators import beam_calculator
@@ -308,6 +309,15 @@ class TestBuildLoads:
         loads = bc._build_loads()  # pyright: ignore[reportPrivateUsage]
         assert_approx(
             loads[0].intensity, 12.0, "Load intensity should be perm + var (kN/m)"
+        )
+
+    def test_quasi_permanent_load_reduces_variable_part(self) -> None:
+        """Quasi-permanent intensity = permanent + psi_2 · variable (kN/m)."""
+        span = _make_span_stub(permanent_load=8.0, variable_load=4.0)
+        bc = BeamCalculator(_make_beam_stub(spans=[span]), {})  # type: ignore[arg-type]
+        loads = bc._build_loads(quasi_permanent=True)  # pyright: ignore[reportPrivateUsage]
+        assert_approx(
+            loads[0].intensity, 9.2, "Load intensity should be 8 + 0.3 · 4 (kN/m)"
         )
 
     def test_loads_cover_consecutive_spans(self) -> None:
@@ -1016,6 +1026,40 @@ class TestRunIntegration:
 
         assert beam_stub.reinforcement, (
             "run() should populate the beam's reinforcement list"
+        )
+
+    def test_run_checks_deformation_under_quasi_permanent_loads(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The deformation check reads the g + psi_2·q analysis; the beam keeps the g + q one (kN.m)."""
+        monkeypatch.setattr(APP_CONFIG, "pavement_concrete", Concrete.C25)
+        monkeypatch.setattr(APP_CONFIG, "pavement_steel", Steel.CA50)
+        span = _make_span_stub(permanent_load=15.0, variable_load=5.0, length_cm=500.0)
+        beam_stub = _make_beam_stub(spans=[span], beam_id="V_cqp")
+        checked: list[tuple[BeamAnalysis, float]] = []
+
+        def record(
+            self: BeamCalculator,
+            structural_beam: RectangularBeam,
+            analysis: BeamAnalysis,
+            rebar_calculator: object,
+            position: float,
+        ) -> None:
+            checked.append((analysis, position))
+
+        monkeypatch.setattr(BeamCalculator, "_verify_deformation", record)
+
+        BeamCalculator(beam_stub, _make_registry()).run()  # type: ignore[arg-type]
+
+        service_analysis, position = checked[0]
+        ratio = (15.0 + 0.3 * 5.0) / (15.0 + 5.0)
+        assert_approx(
+            service_analysis.bending_moment(position),
+            beam_stub.analysis.bending_moment(position) * ratio,
+            "Service moment should be the g + q moment scaled by 16.5/20",
+        )
+        assert service_analysis is not beam_stub.analysis, (
+            "The beam should keep its g + q analysis"
         )
 
     def test_run_skips_skin_reinforcement_up_to_60(
