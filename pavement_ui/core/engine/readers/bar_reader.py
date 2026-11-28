@@ -1,19 +1,25 @@
-"""Read the detailed longitudinal and skin bars of a beam, in mark order."""
+"""Read the detailed longitudinal bars, skin bars and clamps of a beam, in mark order."""
 
 import re
 
 from pavement_ui.core.engine.keys import m_from_cm
-from pavement_ui.core.results.beam_design import BarEntry
+from pavement_ui.core.results.beam_design import BarEntry, ClampEntry
 from src.detailing.detailed_bar import BarRole, DetailedBar
+from src.detailing.detailed_clamps import DetailedClamps
 from src.detailing.detailed_skin_bars import DetailedSkinBars
 from src.detailing.detailing_beam import DetailingBeam
+
+
+def _mark_number(mark: str) -> int:
+    """Return the mark's number (N10 → 10), so N2 sorts before N10."""
+    digits = re.findall(r"\d+", mark)
+    return int(digits[0]) if digits else 0
 
 
 def _mark_key(bar: DetailedBar | DetailedSkinBars) -> tuple[int, str, float]:
     """Sort key: the mark's number (N2 before N10), then the run's start."""
     mark = bar.mark or ""
-    digits = re.findall(r"\d+", mark)
-    return (int(digits[0]) if digits else 0, mark, bar.start)
+    return (_mark_number(mark), mark, bar.start)
 
 
 def _entry(bar: DetailedBar) -> BarEntry:
@@ -62,3 +68,26 @@ def read_bars(detailing: DetailingBeam) -> tuple[BarEntry, ...]:
         _skin_entry(item) if isinstance(item, DetailedSkinBars) else _entry(item)
         for item in items
     )
+
+
+def _clamp_entry(clamps: DetailedClamps) -> ClampEntry:
+    return ClampEntry(
+        mark=clamps.mark or "",
+        quantity=clamps.quantity,
+        diameter_mm=clamps.diameter_mm,
+        bottom=clamps.is_bottom,
+        left=clamps.left,
+        bend_m=m_from_cm(clamps.position),
+        leg_cm=clamps.leg_length,
+        width_cm=clamps.width,
+        total_length_cm=clamps.total_length,
+    )
+
+
+def read_clamps(detailing: DetailingBeam) -> tuple[ClampEntry, ...]:
+    """Return every clamp set of the detailed beam, sorted by mark and bend position"""
+    items = sorted(
+        detailing.clamps,
+        key=lambda c: (_mark_number(c.mark or ""), c.mark or "", c.position),
+    )
+    return tuple(_clamp_entry(item) for item in items)

@@ -698,7 +698,8 @@ class TestRun:
 # ---------------------------------------------------------------------------
 
 _BEAM_LENGTH = 500.0  # cm
-_TIGHT_SPACE = 20.0  # cm, too short for a 16 mm bar even with hooks
+_CLAMP_CENTER = 30.0  # cm, 20 cm from the left support's inner face
+_TIGHT_SPACE = 37.0  # cm, to the left end (-10 + 3 cm cover); too short for a 16 mm bar even with hooks
 _EFFECTIVE_COVERING = 2.5  # cm
 _STIRRUP_INNER_WIDTH = 15.0  # cm
 
@@ -712,6 +713,7 @@ def _make_clamp_ac(
     layer: Layer,
     supports: list[Support],
     effective_depth: float | None = 40.0,
+    center: float = _CLAMP_CENTER,
     support_shears: tuple[float, float] | None = None,
 ) -> AnchorageCalculator:
     """Construct an AnchorageCalculator whose reinforcement stub can build clamps
@@ -730,11 +732,12 @@ def _make_clamp_ac(
         ),
         required_area=2.0,
         area=2.0,
-        center_position=_BEAM_LENGTH / 2,
+        center_position=center,
         moment_zeros=(),
         span_moment=None,
         layer_moment_band=_unstaggered,
         effective_depth=effective_depth,
+        stress_block_depth=None,
         design_shear=100.0,
         support_design_shear=support_design_shear,
         stirrup_inner_width=_STIRRUP_INNER_WIDTH,
@@ -776,13 +779,15 @@ def tall_hooks() -> Iterator[None]:
 
 @pytest.mark.usefixtures("nominal_covering_3cm")
 class TestClampFallback:
-    """Tests for run() completing the anchorage with clamps at extremity supports."""
+    """Tests for run() anchoring bars that run past an extremity support's outer face inside it."""
 
     def test_clamps_not_allowed_still_raises(
         self, layer_16mm_good: Layer, wide_supports: list[Support]
     ) -> None:
         ac = _make_clamp_ac(layer_16mm_good, wide_supports)
-        with pytest.raises(AnchorageLengthError, match="even with hooks"):
+        with pytest.raises(
+            AnchorageLengthError, match="for anchorage - even with hooks"
+        ):
             ac.run(available_space=_TIGHT_SPACE, left=True)
         assert layer_16mm_good.left_clamps is None, "No clamps without allow_clamp"
 
@@ -798,15 +803,31 @@ class TestClampFallback:
             clamps.width, _STIRRUP_INNER_WIDTH, "Clamp width = stirrup inner width"
         )
 
-    def test_bars_hooked_over_whole_adjusted_space(
+    def test_bars_hooked_over_whole_adjusted_room(
         self, layer_16mm_good: Layer, wide_supports: list[Support]
     ) -> None:
-        """Bars take the hook-adjusted space: 20 + 3 - max(3, 4.8) = 18.2 cm"""
+        """Bars take the face distance plus the hook-adjusted room: 20 + 17.5 + 3 - max(3, 4.8) = 35.7 cm"""
         ac = _make_clamp_ac(layer_16mm_good, wide_supports)
         ac.run(available_space=_TIGHT_SPACE, left=True, allow_clamp=True)
         for bar in layer_16mm_good.bars:
             assert bar.left_hook_enabled, "Clamped bars keep their hooks"
-            assert_approx(bar.left_length, 18.2, "Left length = adjusted space (cm)")
+            assert_approx(bar.left_length, 35.7, "Face distance + room (cm)")
+
+    def test_bars_that_fit_inside_support_take_no_clamps(
+        self, layer_16mm_good: Layer
+    ) -> None:
+        """Support -30..30, section at 40: 67 cm to the end falls short of a_l + 42.19 cm, but the hooked 42.19 cm fit in the support's 55.7 cm
+
+        The bars run past the outer face, so they reach the support and anchor inside it (NBR 6118 - 18.3.2.4.1); no clamps.
+        """
+        supports = [Support(0.0, -30.0, 30.0), Support(_BEAM_LENGTH, 495.0, 510.0)]
+        ac = _make_clamp_ac(layer_16mm_good, supports, center=40.0)
+        clamps = ac.run(available_space=67.0, left=True, allow_clamp=True)
+        assert clamps is None, "No clamps when the bars fit inside the support"
+        assert layer_16mm_good.left_clamps is None, "No clamps set on the layer"
+        for bar in layer_16mm_good.bars:
+            assert bar.left_hook_enabled, "Bars need hooks to fit"
+            assert_approx(bar.left_length, 10.0 + 55.7, "Face distance + room (cm)")
 
     def test_no_clamps_when_bars_anchor(
         self, layer_16mm_good: Layer, wide_supports: list[Support]
@@ -819,17 +840,33 @@ class TestClampFallback:
     def test_chooses_clamps_for_required_area(
         self, layer_16mm_good: Layer, wide_supports: list[Support]
     ) -> None:
-        """A_sc = 0.94 cm² is best met by one 8 mm clamp (1.01 cm²)"""
+        """A_sc = 1.01 cm², just over one 8 mm clamp (1.005 cm²), is best met by two 6.3 mm clamps (1.25 cm²)"""
         ac = _make_clamp_ac(layer_16mm_good, wide_supports)
         clamps = ac.run(available_space=_TIGHT_SPACE, left=True, allow_clamp=True)
         assert clamps is not None, "Clamps should be chosen"
-        assert clamps.diameter == 8, "Clamp diameter (mm)"
-        assert clamps.quantity == 1, "Number of clamps"
+        assert clamps.diameter == 6.3, "Clamp diameter (mm)"
+        assert clamps.quantity == 2, "Number of clamps"
+
+    def test_clamps_get_hooked_length_inside_support(
+        self, layer_16mm_good: Layer, wide_supports: list[Support]
+    ) -> None:
+        """Clamps get the hooked bars' length: 17.5 + 3 - max(3, 4.8) = 15.7 cm"""
+        ac = _make_clamp_ac(layer_16mm_good, wide_supports)
+        with patch.object(
+            AnchorageCalculator,
+            "_build_clamp_calculator",
+            autospec=True,
+            side_effect=AnchorageCalculator._build_clamp_calculator,  # pyright: ignore[reportPrivateUsage]
+        ) as build:
+            ac.run(available_space=_TIGHT_SPACE, left=True, allow_clamp=True)
+        _, support_index, available_length, _ = build.call_args.args
+        assert support_index == 0, "Clamps sit in the left end support"
+        assert_approx(available_length, 15.7, "Hook-adjusted length (cm)")
 
     def test_reuses_side_clamps_with_enough_area(
         self, layer_16mm_good: Layer, wide_supports: list[Support]
     ) -> None:
-        """Another layer's 10 mm clamp (1.57 cm²) covers A_sc = 0.94 cm² and is reused"""
+        """Another layer's 10 mm clamp (1.57 cm²) covers A_sc = 1.01 cm² and is reused"""
         ac = _make_clamp_ac(layer_16mm_good, wide_supports)
         other_layer = Layer([Rebar(diameter_mm=16, steel=Steel.CA50)], 1)
         existing = Clamps(diameter=10, quantity=1, width=15.0, length=50.0)
@@ -842,7 +879,7 @@ class TestClampFallback:
     def test_replaces_short_side_clamps_on_every_layer(
         self, layer_16mm_good: Layer, wide_supports: list[Support]
     ) -> None:
-        """Another layer's 6.3 mm clamp (0.62 cm²) is short of 0.94 cm²; both layers get the new choice"""
+        """Another layer's 6.3 mm clamp (0.62 cm²) is short of 1.01 cm²; both layers get the new choice"""
         ac = _make_clamp_ac(layer_16mm_good, wide_supports)
         other_layer = Layer([Rebar(diameter_mm=16, steel=Steel.CA50)], 1)
         existing = Clamps(diameter=6.3, quantity=1, width=15.0, length=50.0)
@@ -872,7 +909,9 @@ class TestClampFallback:
     def test_interior_support_raises(self, layer_16mm_good: Layer) -> None:
         supports = [Support(50.0, 40.0, 60.0), Support(_BEAM_LENGTH, 495.0, 510.0)]
         ac = _make_clamp_ac(layer_16mm_good, supports)
-        with pytest.raises(AnchorageLengthError, match="even with hooks"):
+        with pytest.raises(
+            AnchorageLengthError, match="for anchorage - even with hooks"
+        ):
             ac.run(available_space=_TIGHT_SPACE, left=True, allow_clamp=True)
 
     @pytest.mark.parametrize(("left", "expected"), [(True, 60.0), (False, 90.0)])
@@ -902,26 +941,6 @@ class TestClampFallback:
             EnginePreconditionError, match="Effective depth and design shear"
         ):
             ac.run(available_space=_TIGHT_SPACE, left=True, allow_clamp=True)
-
-
-class TestClampAvailableLength:
-    """Tests for the anchorage length inside the extremity support (cm)."""
-
-    def test_left_support(
-        self, layer_16mm_good: Layer, wide_supports: list[Support]
-    ) -> None:
-        """Left: inner face 10 minus (outer face -10 + 2.5 cover) = 17.5 cm"""
-        ac = _make_clamp_ac(layer_16mm_good, wide_supports)
-        ac.left = True
-        assert_approx(ac.clamp_available_length, 17.5, "Left length (cm)")
-
-    def test_right_support(
-        self, layer_16mm_good: Layer, wide_supports: list[Support]
-    ) -> None:
-        """Right: (outer face 510 - 2.5 cover) minus inner face 495 = 12.5 cm"""
-        ac = _make_clamp_ac(layer_16mm_good, wide_supports)
-        ac.left = False
-        assert_approx(ac.clamp_available_length, 12.5, "Right length (cm)")
 
 
 # ---------------------------------------------------------------------------
@@ -1241,6 +1260,32 @@ class TestRunOuterSupport:
             assert bar.left_hook_enabled, "Clamped bars keep their hooks"
             assert_approx(bar.left_length, 20.0 + 15.7, "Face distance + room (cm)")
 
+    def test_clamps_get_hooked_length_inside_support(
+        self, layer_16mm_good: Layer
+    ) -> None:
+        """Support -22.75..22.75: room 43 cm holds the hooked 42.19 cm, but 41.2 cm with the hook cover does not
+
+        The clamps must compare the hooked bars' 41.2 cm, not the room, with the length needed, so A_sc stays positive.
+        """
+        ac = _make_support_ac(
+            layer_16mm_good, 40.0, left_support=Support(0.0, -22.75, 22.75)
+        )
+        with patch.object(
+            AnchorageCalculator,
+            "_build_clamp_calculator",
+            autospec=True,
+            side_effect=AnchorageCalculator._build_clamp_calculator,  # pyright: ignore[reportPrivateUsage]
+        ) as build:
+            clamps = ac.run(available_space=37.0, left=True, allow_clamp=True)
+        _, _, available_length, necessary_length = build.call_args.args
+        assert_approx(available_length, 41.2, "Hook-adjusted room (cm)")
+        assert_approx(
+            necessary_length, 42.19, "Hooked length past the face (cm)", abs_tol=0.01
+        )
+        assert isinstance(clamps, Clamps), "Clamps complete the anchorage"
+        for bar in layer_16mm_good.bars:
+            assert_approx(bar.left_length, 17.25 + 41.2, "Face distance + space (cm)")
+
     @pytest.mark.usefixtures("tall_hooks")
     def test_straight_bars_skip_hook_check(self, layer_16mm_good: Layer) -> None:
         ac = _make_support_ac(
@@ -1285,11 +1330,11 @@ _END_SUPPORT = Support(0.0, -15.0, 15.0)  # room 30 - 2.5 = 27.5 cm
 
 @pytest.mark.usefixtures("nominal_covering_3cm")
 class TestRunIntoEndSupport:
-    """Tests for run() ending the bars inside the end support when Section 18.3.2.3.1 does not fit.
+    """Tests for run() anchoring the bars inside the end support with its own l_b,nec when Section 18.3.2.3.1 does not fit.
 
-    Section at 50 cm: A = 50 - 28 = 22 cm stays short of the face at 15 cm, and the
-    62 cm up to the beam's end are less than l_b + a_l = 81.4 cm (65.4 cm hooked,
-    against 60.2 cm of hooked space).
+    Section at 50 cm, 35 cm from the face: A = 50 - 28 = 22 cm stays short of the face
+    at 15 cm, and the 62 cm up to the beam's end are less than l_b + a_l = 81.4 cm
+    (65.4 cm hooked, against 60.2 cm of hooked space).
     """
 
     def test_straight_bars_without_clamps(self, layer_16mm_good: Layer) -> None:
@@ -1304,7 +1349,11 @@ class TestRunIntoEndSupport:
         assert clamps is None, "The bars anchor inside the support without clamps"
         for bar in layer_16mm_good.bars:
             assert not bar.left_hook_enabled, "Straight bars fit inside the support"
-            assert_approx(bar.left_length, 62.0, "Up to the beam's end (cm)")
+            assert_approx(
+                bar.left_length,
+                35.0 + ac.outer_support_anchorage_length(0),
+                "Face distance + length past the face (cm)",
+            )
         assert_approx(
             ac.summaries[0].necessary_length,
             ac.outer_support_necessary_length(0),
@@ -1335,7 +1384,7 @@ class TestRunIntoEndSupport:
         assert isinstance(clamps, Clamps), "Clamps complete the anchorage"
         _, support_index, available_length, necessary_length = build.call_args.args
         assert support_index == 0, "Clamps sit in the end support"
-        assert_approx(available_length, 27.5, "Room inside the support (cm)")
+        assert_approx(available_length, 25.7, "Hooked space inside the support (cm)")
         assert_approx(
             necessary_length,
             ac.outer_support_anchorage_length(0),
@@ -1343,7 +1392,7 @@ class TestRunIntoEndSupport:
         )
         for bar in layer_16mm_good.bars:
             assert bar.left_hook_enabled, "Clamped bars keep their hooks"
-            assert_approx(bar.left_length, 60.2, "Hooked space up to the end (cm)")
+            assert_approx(bar.left_length, 35.0 + 25.7, "Face distance + space (cm)")
 
 
 @pytest.mark.usefixtures("nominal_covering_3cm")

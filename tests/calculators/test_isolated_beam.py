@@ -10,6 +10,7 @@ from src.calculators.isolated_beam import (
     build_isolated_beam,
     detail_isolated_beam,
 )
+from src.calculators.rebar_calculator import RebarCalculator
 from src.config import APP_CONFIG
 from src.config_options import ExposureClass
 from src.detailing.rounding import left_end_limit
@@ -408,3 +409,68 @@ class TestEndPillarAnchorage:
         assert not any(
             clamps.left and clamps.is_bottom for clamps in detailing.clamps
         ), "the room up to the outer face should anchor the bars without clamps"
+
+
+class TestCycleKeptLayout:
+    """A layout kept from a d cycle carries the areas, d and y at its own d."""
+
+    @pytest.fixture
+    def span_calculators(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> list[RebarCalculator]:
+        """Dimension Carvalho's V101 (18 × 95 cm, 2 × 8.00 m, 40.78 kN/m, C20)
+
+        Each span's d cycles between 12φ8 (two layers, d = 87.1 cm) and 2φ20 (one layer, d = 90.7 cm); 2φ20 is kept.
+
+        Returns:
+            The rebar calculators of the span (positive moment) sections.
+        """
+        monkeypatch.setattr(APP_CONFIG, "exposure_class", ExposureClass.WEAK)
+        monkeypatch.setattr(APP_CONFIG, "pavement_concrete", Concrete.C20)
+        monkeypatch.setattr(APP_CONFIG, "max_bar_types", 1)
+        monkeypatch.setattr(APP_CONFIG, "max_layers", 4)
+        monkeypatch.setattr(APP_CONFIG, "ceiling_height", 3.9)
+        beam, pillars = build_isolated_beam(
+            [800.0, 800.0],
+            18.0,
+            95.0,
+            [IsolatedPillar(40.0, 18.0)] * 3,
+            [CustomLoad("Carga da viga", 40.78, variable=False, psi_2=0.3)],
+        )
+        beam.dimension(pillars)
+        return [c for c in beam.rebar_calculators if c.bending_moment > 0]
+
+    def test_keeps_2_phi_20(self, span_calculators: list[RebarCalculator]) -> None:
+        for calculator in span_calculators:
+            diameters = [
+                bar.diameter_mm
+                for layer in calculator.tensioned_reinforcement.chosen_bars
+                for bar in layer.bars
+            ]
+            assert diameters == [20.0, 20.0], "2x20mm should be kept"
+
+    def test_required_area_at_own_d(
+        self, span_calculators: list[RebarCalculator]
+    ) -> None:
+        for calculator in span_calculators:
+            assert_approx(
+                calculator.tensioned_reinforcement.required_area or 0.0,
+                calculator.tensioned_rebar_area,
+                "required area should be the one at the kept bars' d (cm²)",
+            )
+
+    def test_shared_depths_are_own_d_and_y(
+        self, span_calculators: list[RebarCalculator]
+    ) -> None:
+        for calculator in span_calculators:
+            tensioned = calculator.tensioned_reinforcement
+            assert_approx(
+                tensioned.effective_depth or 0.0,
+                calculator.d,
+                "clamps should use the kept bars' d (cm)",
+            )
+            assert_approx(
+                tensioned.stress_block_depth or 0.0,
+                calculator.actual_y,
+                "supports should use the y at the kept bars' d (cm)",
+            )

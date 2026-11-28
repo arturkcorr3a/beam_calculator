@@ -1,10 +1,13 @@
 """Section 4 of the beam report: properties, points, bending, anchorage, stirrups, skin bars."""
 
+from pavement_ui.core.results.beam_design import AnchorageEntry
 from pavement_ui.core.results.beam_result import BeamResult
 from pavement_ui.core.results.materials import MaterialsInfo
+from pavement_ui.core.results.reinforcement import ClampSpec, StirrupSpec
 from pavement_ui.presentation.formatting.elements import fmt_point_label
 from pavement_ui.presentation.formatting.numbers import fmt_number
 from pavement_ui.presentation.formatting.reinforcement import (
+    fmt_bar_diameter,
     fmt_skin,
     fmt_stirrup,
     fmt_tension_cell,
@@ -12,6 +15,7 @@ from pavement_ui.presentation.formatting.reinforcement import (
 from pavement_ui.presentation.report.bars_section import write_bars
 from pavement_ui.presentation.report.labels import span_name
 from pavement_ui.presentation.report.report_builder import ReportBuilder
+from pavement_ui.presentation.text.strings import formatting as f
 from pavement_ui.presentation.text.strings import report as s
 
 _CM2_M_PER_CM2_CM = 100.0
@@ -87,6 +91,20 @@ def _write_bending(builder: ReportBuilder, result: BeamResult) -> None:
     )
 
 
+def _optional(value: float | None, decimals: int) -> str:
+    return f.NONE if value is None else fmt_number(value, decimals)
+
+
+def _clamp_bars(clamps: ClampSpec) -> str:
+    return f"{clamps.quantity}{f.PHI}{fmt_bar_diameter(clamps.diameter_mm)}"
+
+
+def _anchorage_kind(entry: AnchorageEntry) -> str:
+    if entry.clamps is not None:
+        return s.ANCHORAGE_CLAMPED.format(clamps=_clamp_bars(entry.clamps))
+    return s.ANCHORAGE_HOOKED if entry.hooked else s.ANCHORAGE_STRAIGHT
+
+
 def _write_anchorage(builder: ReportBuilder, result: BeamResult) -> None:
     builder.heading(s.ANCHORAGE, 3)
     rows: list[list[str]] = []
@@ -100,11 +118,66 @@ def _write_anchorage(builder: ReportBuilder, result: BeamResult) -> None:
                     s.LEFT if entry.left else s.RIGHT,
                     fmt_number(entry.lb_cm, 1),
                     fmt_number(entry.lb_nec_cm, 1),
+                    _anchorage_kind(entry),
                 ]
             )
     builder.table(
-        [s.COL_POINT, s.COL_SHIFT, s.COL_LAYER, s.COL_SIDE, s.COL_LB, s.COL_LB_NEC],
+        [
+            s.COL_POINT,
+            s.COL_SHIFT,
+            s.COL_LAYER,
+            s.COL_SIDE,
+            s.COL_LB,
+            s.COL_LB_NEC,
+            s.COL_ANCHORAGE,
+        ],
         rows,
+    )
+    _write_clamps(builder, result)
+
+
+def _write_clamps(builder: ReportBuilder, result: BeamResult) -> None:
+    """One row per point, side and clamp set; the layers of a side share one set"""
+    rows: list[list[str]] = []
+    for point in result.points:
+        seen: list[tuple[bool, ClampSpec]] = []
+        for entry in point.anchorages:
+            clamps = entry.clamps
+            if clamps is None or (entry.left, clamps) in seen:
+                continue
+            seen.append((entry.left, clamps))
+            rows.append(
+                [
+                    fmt_point_label(point),
+                    s.LEFT if entry.left else s.RIGHT,
+                    _optional(clamps.force_on_bars_kn, 1),
+                    _optional(clamps.available_length_cm, 1),
+                    _optional(clamps.necessary_length_cm, 1),
+                    _optional(clamps.force_on_clamps_kn, 1),
+                    _optional(clamps.required_area_cm2, 2),
+                    _clamp_bars(clamps),
+                    fmt_number(clamps.area_cm2, 2),
+                    fmt_number(clamps.length_cm, 1),
+                ]
+            )
+    if not rows:
+        return
+    builder.heading(s.CLAMPS, 3)
+    builder.table(
+        [
+            s.COL_POINT,
+            s.COL_SIDE,
+            s.COL_RSD,
+            s.COL_L_AVAILABLE,
+            s.COL_LB_NEC,
+            s.COL_RSC,
+            s.COL_ASC_REQ,
+            s.COL_CLAMPS,
+            s.COL_ASC_EF,
+            s.COL_LC,
+        ],
+        rows,
+        2,
     )
 
 
@@ -125,7 +198,9 @@ def _write_stirrups(builder: ReportBuilder, result: BeamResult) -> None:
                 fmt_number(design.vsw_kn, 2),
                 _ratio(design.required_ratio_cm2_cm),
                 _ratio(design.min_ratio_cm2_cm),
-                fmt_stirrup(span.stirrup.at(span.start_m)),
+                fmt_stirrup(
+                    StirrupSpec(span.stirrup.diameter_mm, span.stirrup.spacing_cm)
+                ),
                 _ratio(design.provided_ratio_cm2_cm),
                 fmt_number(design.max_spacing_cm, 1),
             ]
@@ -207,4 +282,4 @@ def write_design(
     _write_anchorage(builder, result)
     _write_stirrups(builder, result)
     _write_skin(builder, result)
-    write_bars(builder, result.bars)
+    write_bars(builder, result.bars, result.clamps)

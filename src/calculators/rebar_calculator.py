@@ -249,7 +249,9 @@ class RebarCalculator:
         """Re-choose the bars of a previous pass and recompute the areas at its d
 
         The bar choice is deterministic, so choosing for the same required
-        areas gives back the same layout.
+        areas gives back the same layout. Those areas belong to the d the
+        layout was chosen with, so the bars are then re-anchored for the
+        areas, d and y at their own d.
         """
         self._share_section_depths()
         self.tensioned_reinforcement.set_required_area(layout_pass.tensioned_required)
@@ -259,6 +261,10 @@ class RebarCalculator:
             )
         self.cleanup()
         self.calculate_and_set_required_tensioned_rebar_area()
+        self._share_section_depths()  # the kept bars' own d and y
+        self.tensioned_reinforcement.re_anchor(self.tensioned_rebar_area)
+        if layout_pass.compressed_required > 0 and not self.is_singly_reinforced:
+            self.compressed_reinforcement.re_anchor(self.compressed_rebar_area)
 
     def _share_section_depths(self) -> None:
         """Hand the current d and y (cm) to both reinforcements, for their clamps and support checks

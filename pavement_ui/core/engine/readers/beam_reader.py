@@ -3,14 +3,14 @@
 from typing import cast
 
 from pavement_ui.core.engine.keys import m_from_cm
-from pavement_ui.core.engine.readers.bar_reader import read_bars
+from pavement_ui.core.engine.readers.bar_reader import read_bars, read_clamps
 from pavement_ui.core.engine.readers.design_point_reader import read_point
 from pavement_ui.core.engine.readers.diagram_sampler import sample
 from pavement_ui.core.engine.readers.drawing_reader import read_drawing, report_config
 from pavement_ui.core.engine.readers.reinforcement_reader import read_stirrup
 from pavement_ui.core.engine.readers.skin_design_reader import read_skin_design
 from pavement_ui.core.engine.readers.stirrup_design_reader import read_stirrup_design
-from pavement_ui.core.results.beam_design import LoadEntry, LoadSource
+from pavement_ui.core.results.beam_design import LoadEntry, LoadSource, SpanDeflection
 from pavement_ui.core.results.beam_result import (
     BeamResult,
     HeightRaiseInfo,
@@ -26,6 +26,8 @@ from src.pavement_elements.beam_span import Span
 from src.pavement_elements.continuous_beam import ContinuousBeam
 from src.pavement_elements.pillar import Pillar
 from src.structural_elements.rectangular_beam import RectangularBeam
+
+_KNCM_TO_KNM = 0.01
 
 
 def _supports_cm(beam: ContinuousBeam, pillars: dict[str, Pillar]) -> list[float]:
@@ -46,6 +48,26 @@ def _loads(span: Span) -> tuple[LoadEntry, ...]:
             component.variable,
         )
         for component in span.load_components
+    )
+
+
+def _deflection(span: Span) -> SpanDeflection | None:
+    """Return the span's governing deflection check; None before the design."""
+    check = span.deflection_check
+    if check is None:
+        return None
+    return SpanDeflection(
+        position_m=m_from_cm(cast(float, span.deflection_position)),
+        span_cm=check.span,
+        d_cm=check.effective_depth,
+        ms_knm=check.service_moment * _KNCM_TO_KNM,
+        mr_knm=check.cracking_moment * _KNCM_TO_KNM,
+        cracked=check.is_cracked,
+        inertia_eq_cm4=check.equivalent_moment_of_inertia,
+        immediate_cm=check.immediate_deflection,
+        long_term_cm=check.long_term_deflection,
+        limit_cm=check.acceptable_deflection,
+        passes=check.passes,
     )
 
 
@@ -98,6 +120,7 @@ def _spans(
             loads=_loads(span),
             stirrup_design=read_stirrup_design(span.stirrups),
             skin_design=read_skin_design(span.skin_reinforcement),
+            deflection=_deflection(span),
         )
         for index, span in enumerate(beam.spans, start=1)
     )
@@ -145,6 +168,7 @@ def read_beam(
         outline=outline,
         section=section,
         bars=read_bars(beam.detailing) if beam.detailing is not None else (),
+        clamps=read_clamps(beam.detailing) if beam.detailing is not None else (),
         sheet=_sheet(beam, name, sheet_number, sheet_total),
         height_raises=tuple(
             HeightRaiseInfo(raise_.from_height, raise_.to_height, raise_.reason)
