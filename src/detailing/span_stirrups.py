@@ -53,16 +53,30 @@ class SpanStirrups:
                 )
 
     @property
+    def zone_gaps(self) -> tuple[int, ...]:
+        """Return how many gaps divide each zone, left to right
+
+        A zone's stirrups start at its left end and divide it evenly, in as many gaps as it takes to stay within its spacing, so no gap passes the spacing, across zone boundaries included. The stirrup closing the span sits on the right end of the last zone.
+        """
+        return tuple(
+            ceil((zone.end - zone.start) / zone.spacing - _CONTIGUITY_TOLERANCE)
+            for zone in self.zones
+        )
+
+    @property
     def zone_quantities(self) -> tuple[int, ...]:
         """Return how many stirrups each zone has, left to right
 
-        A zone's stirrups start at its left end and divide it evenly, in as many gaps as it takes to stay within its spacing, so no gap passes the spacing, across zone boundaries included. The stirrup closing the span, on the right end of the last zone, counts in that zone.
+        The stirrups inside a zone count in it. A stirrup on a boundary between zones counts in the denser one (the right one on a tie), as rounding moves the boundary towards the sparser one, so mirrored spans get mirrored counts. The stirrups on the span's ends count in the outer zones. A sparse zone of a single gap between denser ones has no stirrups of its own.
         """
-        counts = [
-            ceil((zone.end - zone.start) / zone.spacing - _CONTIGUITY_TOLERANCE)
-            for zone in self.zones
-        ]
-        counts[-1] += 1
+        last = len(self.zones) - 1
+        counts: list[int] = []
+        for index, (zone, gaps) in enumerate(
+            zip(self.zones, self.zone_gaps, strict=True)
+        ):
+            takes_left = index == 0 or zone.spacing <= self.zones[index - 1].spacing
+            takes_right = index == last or zone.spacing < self.zones[index + 1].spacing
+            counts.append(gaps - 1 + takes_left + takes_right)
         return tuple(counts)
 
     @property
