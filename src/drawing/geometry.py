@@ -56,14 +56,10 @@ def hook_path(bar: DetailedBar, left: bool) -> HookPath | None:
 def stirrup_positions(stirrups: SpanStirrups) -> list[float]:
     """Return the position of every stirrup of a span, left to right (cm)
 
-    Each zone is divided evenly; the stirrup closing the span counts in the last zone.
+    Each zone is divided evenly in its gaps; one more stirrup closes the span.
     """
     positions: list[float] = []
-    last = len(stirrups.zones) - 1
-    for index, (zone, quantity) in enumerate(
-        zip(stirrups.zones, stirrups.zone_quantities, strict=True)
-    ):
-        gaps = quantity - 1 if index == last else quantity
+    for zone, gaps in zip(stirrups.zones, stirrups.zone_gaps, strict=True):
         step = (zone.end - zone.start) / gaps  # cm
         positions += [zone.start + gap * step for gap in range(gaps)]
     positions.append(stirrups.end)

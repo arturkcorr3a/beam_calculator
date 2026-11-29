@@ -98,8 +98,11 @@ class TestBuildReport:
             "The middle zone row should show its extent (cm)"
         )
         assert "c/24.0" in stirrup_rows[1], "The middle zone row shows its spacing"
-        assert stirrup_rows[0].split()[-2:] == ["5", "150"], (
+        assert stirrup_rows[0].split()[-2:] == ["6", "150"], (
             "Each zone row shows its stirrups and their cut length"
+        )
+        assert stirrup_rows[1].split()[-2] == "5", (
+            "The boundary stirrups count in the denser c/12 zones"
         )
         assert stirrup_rows[2].split()[-2] == "6", (
             "The last zone holds the stirrup closing the span"

@@ -56,10 +56,33 @@ class TestQuantity:
             StirrupZone(61.0, 190.0, 24.0),
             StirrupZone(190.0, 235.0, 12.0),
         )
-        assert stirrups.zone_quantities == (5, 6, 5), (
-            "51 / 12 → 5, 129 / 24 → 6, 45 / 12 → 4, plus the closing stirrup"
+        assert stirrups.zone_gaps == (5, 6, 4), "51 / 12 → 5, 129 / 24 → 6, 45 / 12 → 4"
+        assert stirrups.zone_quantities == (6, 5, 5), (
+            "The c/12 zones take the span's ends and both boundaries: 4 + 2, 5, 3 + 2"
         )
-        assert stirrups.quantity == 16, "5 + 6 + 5 stirrups"
+        assert stirrups.quantity == 16, "6 + 5 + 5 stirrups"
+
+    def test_mirrored_spans_get_mirrored_counts(self) -> None:
+        dense_right = _stirrups(
+            StirrupZone(20.0, 720.0, 30.0), StirrupZone(720.0, 780.0, 21.0)
+        )
+        dense_left = _stirrups(
+            StirrupZone(820.0, 880.0, 21.0), StirrupZone(880.0, 1580.0, 30.0)
+        )
+        assert dense_right.zone_quantities == (24, 4), (
+            "700 / 30 → 24 gaps, 60 / 21 → 3; the boundary at 720 is c/21"
+        )
+        assert dense_left.zone_quantities == (4, 24), (
+            "The mirrored span counts the boundary at 880 in the c/21 zone too"
+        )
+
+    def test_tie_counts_boundary_on_the_right(self) -> None:
+        stirrups = _stirrups(
+            StirrupZone(10.0, 70.0, 15.0), StirrupZone(70.0, 130.0, 15.0)
+        )
+        assert stirrups.zone_quantities == (4, 5), (
+            "Equal spacings leave the boundary stirrup in the right zone"
+        )
 
 
 class TestValidation:
