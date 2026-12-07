@@ -34,12 +34,29 @@ class MasonryOption:
 
 
 @dataclass(frozen=True, slots=True)
+class CoveringOption:
+    """A floor covering of NBR 6120 Table 4
+
+    Attributes:
+        key: Engine description of the covering.
+        thicknesses_cm: Tabulated thicknesses (cm); a single None for a
+            covering tabulated without one.
+    """
+
+    key: str
+    thicknesses_cm: tuple[float | None, ...]
+
+
+@dataclass(frozen=True, slots=True)
 class EngineOptions:
     """Keys of every option the engine accepts, in display order
 
     Attributes:
         usages_by_category: (category key, usage keys) pairs of NBR 6120 Table 10;
             some categories have no usages.
+        coverings: Floor coverings of NBR 6120 Table 4.
+        ceilings: Ceilings, ducts and sprinklers of NBR 6120 Table 8.
+        infills: Fill materials of NBR 6120 Table 7.
         log_dir: Folder where the engine writes the calculation memorial.
     """
 
@@ -52,6 +69,9 @@ class EngineOptions:
     log_levels: tuple[str, ...] = ()
     masonry: tuple[MasonryOption, ...] = ()
     usages_by_category: tuple[tuple[str, tuple[str, ...]], ...] = ()
+    coverings: tuple[CoveringOption, ...] = ()
+    ceilings: tuple[str, ...] = ()
+    infills: tuple[str, ...] = ()
     log_dir: str = ""
 
     def usages_for(self, category_key: str) -> tuple[str, ...]:

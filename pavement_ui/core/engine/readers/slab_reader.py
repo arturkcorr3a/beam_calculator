@@ -51,6 +51,7 @@ def _finishes(slab: Slab) -> tuple[FinishLoad, ...]:
             "top",
             slab.top_finish.material_description,
             SuperficialLoads.get_top_finish_weight(*slab.top_finish),
+            slab.top_finish.thickness,
         ),
         FinishLoad(
             "ceiling",
@@ -61,6 +62,7 @@ def _finishes(slab: Slab) -> tuple[FinishLoad, ...]:
             "infill",
             slab.infill.material_description,
             SuperficialLoads.get_infill_weight(*slab.infill),
+            slab.infill.thickness,
         ),
     )
     return tuple(load for load in loads if load.kn_m2 > 0)

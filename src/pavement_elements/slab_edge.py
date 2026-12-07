@@ -19,7 +19,7 @@ type SupportCondition = Literal["pinned", "fixed"]
 
 # PAPER get reference for this method of resolving support
 THICKNESS_DIFFERENCE_FIXED_THRESHOLD = 2.0  # cm
-FIXED_RATIO_THRESHOLD = 0.8
+FIXED_RATIO_THRESHOLD = 0.85
 
 
 class Edges(StrEnum):
@@ -73,7 +73,7 @@ class SlabEdge:
     def resolve_support_condition(self, pillar_registry: dict[str, Pillar]) -> None:
         """Resolve the support condition for this edge from the adjacent slabs
 
-        The edge is fixed when more than 80% of its length borders a slab that is thicker, or whose thickness differs by at most 2 cm. A lowered slab is always pinned, and a lowered neighbor counts as no slab at all.
+        The edge is fixed when more than 85% of its length borders a slab that is thicker, or whose thickness differs by at most 2 cm. A lowered slab is always pinned, and a lowered neighbor counts as no slab at all.
 
         Args:
             pillar_registry: Mapping of pillar ID to Pillar, used to measure

@@ -8,13 +8,12 @@ import pytest
 
 from src.config import APP_CONFIG, AppConfig
 from src.config_options import Aggregate, ExposureClass, OccupancyCategory
-from src.errors import MalformedFileError
-from src.loading.superficial_loads import SuperficialLoads
+from src.errors import MalformedFileError, TableLookupError
 from src.pavement_elements.continuous_beam import ContinuousBeam, WallDefinition
 from src.pavement_elements.geometry_utils import Alignment
 from src.pavement_elements.pavement import Pavement
 from src.pavement_elements.pillar import Pillar
-from src.pavement_elements.slab import Slab
+from src.pavement_elements.slab import PermanentLoadDefinition, Slab
 from src.persistency.deserialization import config_from_dict, pavement_from_dict
 from src.persistency.schema import (
     BeamDict,
@@ -74,13 +73,11 @@ def _build_pavement() -> Pavement:
             top_right.id,
         ),
         local="Bedrooms",
+        top_finish=PermanentLoadDefinition(
+            "Floor coverings of residential and commercial buildings", 5.0
+        ),
+        ceiling_finish="Plasterboard ceiling, includes support structure",
     )
-    floor_covering = SuperficialLoads.get_top_finish_weight(
-        "Floor coverings of residential", thickness=5.0
-    )
-    ceiling = SuperficialLoads.get_ceiling_weight("plaster")
-    self_weight = SuperficialLoads.get_concrete_element_own_weight(slab.thickness / 100)
-    slab.add_permanent_load(floor_covering + ceiling + self_weight)
     pavement.add_slab(slab)
     return pavement
 
@@ -122,7 +119,9 @@ def _normalize(document: PavementDict) -> PavementDict:
             SlabDict(
                 corner_pillar_ids=[id_map[pid] for pid in s["corner_pillar_ids"]],
                 local=s["local"],
-                permanent_load=s["permanent_load"],
+                top_finish=s["top_finish"],
+                ceiling_finish=s["ceiling_finish"],
+                infill=s["infill"],
                 lowered=s.get("lowered", 0),
             )
             for s in document["slabs"]
@@ -160,7 +159,9 @@ def _minimal_slab(corners: list[str] | None = None) -> SlabDict:
     return SlabDict(
         corner_pillar_ids=corners if corners is not None else ["P1", "P2", "P3", "P4"],
         local="Room",
-        permanent_load=3.5,
+        top_finish=None,
+        ceiling_finish=None,
+        infill=None,
         lowered=0,
     )
 
@@ -324,16 +325,22 @@ class TestPavementFromDict:
             pavement_to_dict(original)
         ), "normalized topology should be identical after a dict round-trip"
 
-    def test_slab_permanent_load_preserved_before_resolve(self) -> None:
-        """permanent_load survives deserialization (it is overwritten later by resolve)."""
-        original = _build_pavement()
-        original_load = next(iter(original.slabs.values())).permanent_load
+    def test_slab_layers_preserved(self) -> None:
+        document = pavement_to_dict(_build_pavement())
+        document["slabs"][0]["infill"] = {"material": "Expanded clay", "thickness": 10}
 
-        loaded = pavement_from_dict(pavement_to_dict(original))
-        loaded_load = next(iter(loaded.slabs.values())).permanent_load
+        loaded = next(iter(pavement_from_dict(document).slabs.values()))
 
-        assert loaded_load == pytest.approx(original_load, abs=1e-5), (  # type: ignore[reportUnknownMemberType]
-            "slab permanent_load should be identical right after deserialization"
+        assert loaded.top_finish == PermanentLoadDefinition(
+            "Floor coverings of residential and commercial buildings "
+            "(gamma_{ap-m} = 20 kN/m³)",
+            5.0,
+        ), "top_finish should survive a dict round-trip"
+        assert (
+            loaded.ceiling_finish == "Plasterboard ceiling, includes support structure"
+        ), "ceiling_finish should survive a dict round-trip"
+        assert loaded.infill == PermanentLoadDefinition("Expanded clay", 10.0), (
+            "infill should load with its thickness as a float"
         )
 
     def test_slab_lowered_preserved(self) -> None:
@@ -357,7 +364,6 @@ class TestPavementFromDict:
                     {
                         "corner_pillar_ids": ["P1", "P2", "P3", "P4"],
                         "local": "Room",
-                        "permanent_load": 3.5,
                     },
                 )
             ],
@@ -368,6 +374,31 @@ class TestPavementFromDict:
         assert next(iter(loaded.slabs.values())).lowered == 0, (
             "a slab dict without 'lowered' should load with lowered = 0"
         )
+
+    def test_slab_without_layers_loads_without_load(self) -> None:
+        """Files saved before the layers existed load without them; permanent_load is ignored"""
+        document = PavementDict(
+            pillars=[_minimal_pillar(pid) for pid in ("P1", "P2", "P3", "P4")],
+            beams=[],
+            slabs=[
+                cast(
+                    SlabDict,
+                    {
+                        "corner_pillar_ids": ["P1", "P2", "P3", "P4"],
+                        "local": "Room",
+                        "permanent_load": 3.5,
+                        "lowered": 0,
+                    },
+                )
+            ],
+        )
+
+        slab = next(iter(pavement_from_dict(document).slabs.values()))
+
+        assert slab.top_finish == PermanentLoadDefinition("", None), "no top finish"
+        assert slab.ceiling_finish == "", "no ceiling"
+        assert slab.infill == PermanentLoadDefinition("", None), "no infill"
+        assert slab.permanent_load == 0.0, "the old permanent_load should be ignored"
 
     def test_pillar_ids_are_freshly_generated(self) -> None:
         """Loaded pillar ids differ from the saved ids (they are auto-generated)."""
@@ -614,9 +645,7 @@ class TestMalformedBeam:
 class TestMalformedSlab:
     """Missing slab fields or bad pillar references raise descriptive ValueErrors."""
 
-    @pytest.mark.parametrize(
-        "missing_key", ["corner_pillar_ids", "local", "permanent_load"]
-    )
+    @pytest.mark.parametrize("missing_key", ["corner_pillar_ids", "local"])
     def test_missing_slab_key(self, missing_key: str) -> None:
         pillars: list[PillarDict] = [
             _minimal_pillar("P1"),
@@ -635,6 +664,43 @@ class TestMalformedSlab:
             MalformedFileError, match=f"missing '{missing_key}' in Slab"
         ):
             pavement_from_dict(document)
+
+    @staticmethod
+    def _document_with(key: str, value: object) -> PavementDict:
+        pillars: list[PillarDict] = [
+            _minimal_pillar("P1"),
+            PillarDict(id="P2", x=500.0, y=0.0, width=20.0, depth=25.0),
+            PillarDict(id="P3", x=0.0, y=400.0, width=20.0, depth=25.0),
+            PillarDict(id="P4", x=500.0, y=400.0, width=20.0, depth=25.0),
+        ]
+        slab: dict[str, object] = dict(_minimal_slab(["P1", "P2", "P3", "P4"]))
+        slab[key] = value
+        return {"pillars": pillars, "beams": [], "slabs": [slab]}  # type: ignore[list-item]
+
+    def test_layer_not_a_mapping_raises(self) -> None:
+        with pytest.raises(MalformedFileError, match="'top_finish' in Slab"):
+            pavement_from_dict(self._document_with("top_finish", "tiles"))
+
+    def test_layer_without_material_raises(self) -> None:
+        with pytest.raises(
+            MalformedFileError, match="missing 'material' in Slab layer"
+        ):
+            pavement_from_dict(self._document_with("infill", {"thickness": 10.0}))
+
+    def test_layer_with_text_thickness_raises(self) -> None:
+        layer = {"material": "Expanded clay", "thickness": "ten"}
+        with pytest.raises(MalformedFileError, match="invalid thickness"):
+            pavement_from_dict(self._document_with("infill", layer))
+
+    def test_ceiling_not_a_text_raises(self) -> None:
+        with pytest.raises(MalformedFileError, match="invalid ceiling_finish"):
+            pavement_from_dict(self._document_with("ceiling_finish", 0.15))
+
+    def test_untabulated_layer_raises_lookup_error(self) -> None:
+        """A layer missing from its NBR 6120 table is refused while loading"""
+        layer = {"material": "Marble slab", "thickness": 5.0}
+        with pytest.raises(TableLookupError):
+            pavement_from_dict(self._document_with("top_finish", layer))
 
     def test_unknown_pillar_reference_in_slab_raises(self) -> None:
         document: PavementDict = {

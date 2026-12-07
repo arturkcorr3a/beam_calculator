@@ -8,14 +8,16 @@ from pavement_ui.core.engine.keys import m_from_cm, to_key
 from pavement_ui.core.model.pavement_records import PavementRecords
 from pavement_ui.core.model.records import (
     BeamRecord,
+    LayerRecord,
     PillarRecord,
+    SlabLayers,
     SlabRecord,
     WallRecord,
 )
 from src.pavement_elements.continuous_beam import ContinuousBeam
 from src.pavement_elements.pavement import Pavement
 from src.pavement_elements.pillar import Pillar
-from src.pavement_elements.slab import Slab
+from src.pavement_elements.slab import PermanentLoadDefinition, Slab
 
 
 def _pillar(pillar: Pillar, new_id: str) -> PillarRecord:
@@ -44,9 +46,20 @@ def _beam(beam: ContinuousBeam, new_id: str, ids: dict[str, str]) -> BeamRecord:
     )
 
 
+def _layer(layer: PermanentLoadDefinition) -> LayerRecord | None:
+    if layer.material_description == "":
+        return None
+    return LayerRecord(layer.material_description, layer.thickness)
+
+
 def _slab(slab: Slab, new_id: str, ids: dict[str, str]) -> SlabRecord:
     corners = tuple(ids[pid] for pid in slab.corner_pillar_ids)
-    return SlabRecord(new_id, corners, slab.local, slab.lowered)
+    layers = SlabLayers(
+        covering=_layer(slab.top_finish),
+        ceiling_key=slab.ceiling_finish or None,
+        infill=_layer(slab.infill),
+    )
+    return SlabRecord(new_id, corners, slab.local, slab.lowered, layers)
 
 
 def records_from(pavement: Pavement) -> PavementRecords:

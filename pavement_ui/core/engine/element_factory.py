@@ -7,6 +7,7 @@ functions raise the engine's ValueError for a refused record.
 from pavement_ui.core.engine.keys import cm_from_m, from_key
 from pavement_ui.core.model.records import (
     BeamRecord,
+    LayerRecord,
     PillarRecord,
     SlabRecord,
     WallRecord,
@@ -14,7 +15,7 @@ from pavement_ui.core.model.records import (
 from src.pavement_elements.continuous_beam import ContinuousBeam, WallDefinition
 from src.pavement_elements.geometry_utils import Alignment
 from src.pavement_elements.pillar import Pillar
-from src.pavement_elements.slab import Slab
+from src.pavement_elements.slab import PermanentLoadDefinition, Slab
 
 
 def pillar(record: PillarRecord) -> Pillar:
@@ -49,11 +50,22 @@ def beam(record: BeamRecord) -> ContinuousBeam:
     )
 
 
+def _layer(record: LayerRecord | None) -> PermanentLoadDefinition:
+    """The engine's layer; an empty description means no layer"""
+    if record is None:
+        return PermanentLoadDefinition("", None)
+    return PermanentLoadDefinition(record.material_key, record.thickness_cm)
+
+
 def slab(record: SlabRecord) -> Slab:
     """Build a slab; the engine itself rejects a corner count other than 4"""
+    layers = record.layers
     return Slab(
         corner_pillar_ids=record.corner_ids,  # pyright: ignore[reportArgumentType]  # length is the engine's rule
         local=record.usage_key,
+        top_finish=_layer(layers.covering),
+        ceiling_finish=layers.ceiling_key or "",
+        infill=_layer(layers.infill),
         lowered=record.lowered_cm,
         id=record.id,
     )

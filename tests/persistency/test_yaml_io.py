@@ -16,12 +16,11 @@ import yaml
 from src.config import APP_CONFIG, AppConfig
 from src.config_options import ExposureClass
 from src.errors import MalformedFileError
-from src.loading.superficial_loads import SuperficialLoads
 from src.pavement_elements.continuous_beam import ContinuousBeam, WallDefinition
 from src.pavement_elements.geometry_utils import Alignment
 from src.pavement_elements.pavement import Pavement
 from src.pavement_elements.pillar import Pillar
-from src.pavement_elements.slab import Slab
+from src.pavement_elements.slab import PermanentLoadDefinition, Slab
 from src.persistency import (
     load_pavement,
     pavement_from_dict,
@@ -29,6 +28,7 @@ from src.persistency import (
     save_pavement,
 )
 from src.persistency.schema import BeamDict, PavementDict, PillarDict, SlabDict
+from tests.helpers import assert_approx
 
 # ---------------------------------------------------------------------------
 # Fixtures
@@ -103,15 +103,11 @@ def build_pavement() -> Pavement:
             top_right.id,
         ),
         local="Bedrooms",
+        top_finish=PermanentLoadDefinition(
+            "Floor coverings of residential and commercial buildings", 5.0
+        ),
+        ceiling_finish="Plasterboard ceiling, includes support structure",
     )
-    floor_covering = SuperficialLoads.get_top_finish_weight(
-        "Floor coverings of residential", thickness=5.0
-    )  # kN/m²
-    ceiling = SuperficialLoads.get_ceiling_weight("plaster")  # kN/m²
-    self_weight = SuperficialLoads.get_concrete_element_own_weight(
-        slab.thickness / 100  # cm -> m
-    )  # kN/m²
-    slab.add_permanent_load(floor_covering + ceiling + self_weight)
 
     pavement.add_slab(slab)
     return pavement
@@ -154,7 +150,9 @@ def _normalize(document: PavementDict) -> PavementDict:
             SlabDict(
                 corner_pillar_ids=[id_map[pid] for pid in s["corner_pillar_ids"]],
                 local=s["local"],
-                permanent_load=s["permanent_load"],
+                top_finish=s["top_finish"],
+                ceiling_finish=s["ceiling_finish"],
+                infill=s["infill"],
                 lowered=s.get("lowered", 0),
             )
             for s in document["slabs"]
@@ -195,6 +193,22 @@ def test_loaded_pavement_resolves(
     loaded.resolve()
 
     assert all(beam.height > 0 for beam in loaded.beams.values())
+
+
+def test_loaded_slab_keeps_its_layers_after_resolve(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Resolve a reloaded slab with 1.0 (5 cm covering) + 0.15 (plasterboard) kN/m²"""
+    monkeypatch.chdir(tmp_path)
+    save_pavement(build_pavement(), tmp_path / "pavement.yaml")
+
+    loaded = load_pavement(tmp_path / "pavement.yaml")
+    loaded.resolve()
+
+    slab = next(iter(loaded.slabs.values()))
+    assert_approx(
+        slab.permanent_load, 1.15, "finishes should survive save, load and resolve"
+    )
 
 
 def test_unknown_pillar_reference_raises() -> None:

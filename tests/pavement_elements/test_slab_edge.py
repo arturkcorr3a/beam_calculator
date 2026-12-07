@@ -151,7 +151,7 @@ class TestClearResolved:
 
 
 class TestResolveSupportCondition:
-    """resolve_support_condition sets 'fixed' only when fixed_length/total > 0.8."""
+    """resolve_support_condition sets 'fixed' only when fixed_length/total > 0.85."""
 
     def test_empty_spans_raises_value_error(
         self, bottom_edge: SlabEdge, pillar_registry: dict[str, Pillar]
@@ -227,6 +227,35 @@ class TestResolveSupportCondition:
         edge.resolve_support_condition(pillar_registry)
         assert edge.support_condition == "pinned", (
             "a 100% fixed edge is not strictly above a 1.0 threshold, so it stays pinned"
+        )
+
+    @pytest.mark.parametrize(
+        ("fixed_length", "expected"),
+        [(820.0, "pinned"), (850.0, "pinned"), (880.0, "fixed")],
+    )
+    def test_partially_fixed_edge_against_85_percent(
+        self, slab_double: Slab, fixed_length: float, expected: str
+    ) -> None:
+        """A 1000 cm edge is fixed only when more than 850 cm border a similar slab."""
+        p1 = Pillar(x=0, y=0, width=20, depth=20)
+        p2 = Pillar(x=fixed_length, y=0, width=20, depth=20)
+        p3 = Pillar(x=1000, y=0, width=20, depth=20)
+        registry = {p.id: p for p in (p1, p2, p3)}
+        edge = SlabEdge(Edges.BOTTOM, slab_double)
+        other = cast(
+            Slab, types.SimpleNamespace(id="L_adj", thickness=10, is_lowered=False)
+        )
+
+        fixed_span = _make_span(p1, p2)
+        fixed_span.add_supported_slab(slab_double)
+        fixed_span.add_supported_slab(other)
+        free_span = _make_span(p2, p3)
+        free_span.add_supported_slab(slab_double)
+        edge.spans = [fixed_span, free_span]
+
+        edge.resolve_support_condition(registry)
+        assert edge.support_condition == expected, (
+            f"{fixed_length / 10:.0f}% of the edge fixed should leave it {expected}"
         )
 
     def test_adjacent_much_thinner_slab_stays_pinned(

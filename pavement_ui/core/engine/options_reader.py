@@ -1,10 +1,18 @@
 """Read every option the engine accepts into EngineOptions."""
 
 from pavement_ui.core.engine.keys import to_key
-from pavement_ui.core.options import EngineOptions, MasonryOption, ThicknessOption
+from pavement_ui.core.options import (
+    CoveringOption,
+    EngineOptions,
+    MasonryOption,
+    ThicknessOption,
+)
 from src.config_options import Aggregate, ExposureClass, OccupancyCategory
 from src.data.nbr6120_2019.table_2.data import TABLE_2
 from src.data.nbr6120_2019.table_2.model import MasonryType, Thickness
+from src.data.nbr6120_2019.table_4.data import TABLE_4
+from src.data.nbr6120_2019.table_7.data import TABLE_7
+from src.data.nbr6120_2019.table_8.data import TABLE_8
 from src.data.nbr6120_2019.table_10.data import TABLE_10
 from src.logger import LogLevel, default_logs_dir
 from src.pavement_elements.geometry_utils import Alignment
@@ -39,6 +47,13 @@ def _masonry() -> tuple[MasonryOption, ...]:
     return tuple(_masonry_option(m) for m in TABLE_2.masonry)
 
 
+def _coverings() -> tuple[CoveringOption, ...]:
+    return tuple(
+        CoveringOption(m.description, tuple(t.thickness_cm for t in m.thicknesses))
+        for m in TABLE_4.materials
+    )
+
+
 def _usages_by_category() -> tuple[tuple[str, tuple[str, ...]], ...]:
     pairs: list[tuple[str, tuple[str, ...]]] = []
     for category in OccupancyCategory:
@@ -48,7 +63,7 @@ def _usages_by_category() -> tuple[tuple[str, tuple[str, ...]], ...]:
 
 
 def read_options() -> EngineOptions:
-    """Read the engine's enums and NBR 6120 tables (Tables 2 and 10)
+    """Read the engine's enums and NBR 6120 tables (Tables 2, 4, 7, 8 and 10)
 
     Returns:
         Every option key, in display order.
@@ -63,5 +78,8 @@ def read_options() -> EngineOptions:
         log_levels=tuple(to_key(level) for level in LogLevel),
         masonry=_masonry(),
         usages_by_category=_usages_by_category(),
+        coverings=_coverings(),
+        ceilings=tuple(m.description for m in TABLE_8.materials),
+        infills=tuple(m.description for m in TABLE_7.materials),
         log_dir=str(default_logs_dir()),
     )

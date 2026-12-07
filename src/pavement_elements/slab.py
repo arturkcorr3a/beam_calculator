@@ -8,6 +8,9 @@ from src.checkers.deformation_check_result import DeformationCheckResult
 from src.checkers.slab_deformation_checker import SlabDeformationChecker
 from src.config import APP_CONFIG
 from src.config_options import ExposureClass
+from src.data.nbr6120_2019.table_4.data import TABLE_4
+from src.data.nbr6120_2019.table_7.data import TABLE_7
+from src.data.nbr6120_2019.table_8.data import TABLE_8
 from src.errors import (
     SlabInputError,
     SlabLoweredTooMuchError,
@@ -21,6 +24,7 @@ from src.logger import (
     log_operation,
     log_property,
     logger_label,
+    suppress_logging,
 )
 from src.pavement_elements.continuous_beam import ContinuousBeam
 from src.pavement_elements.geometry_utils import (
@@ -48,10 +52,15 @@ CORNER_EDGE_DICT: dict[Edges, tuple[CornerKey, CornerKey]] = {
 
 
 class PermanentLoadDefinition(NamedTuple):
-    """Definition of a permanent load."""
+    """A permanent load layer of the slab, picked from an NBR 6120 table
+
+    Attributes:
+        material_description: Engine description of the material; empty for no layer.
+        thickness: Layer thickness (cm); None for materials tabulated without one.
+    """
 
     material_description: str
-    weight: float
+    thickness: float | None
 
 
 class _SlabMeta(type):
@@ -114,10 +123,10 @@ class Slab(metaclass=_SlabMeta):
     variable_load: float = field(default=0.0, init=False)
 
     top_finish: PermanentLoadDefinition = field(
-        default=PermanentLoadDefinition("", 0.0)
+        default=PermanentLoadDefinition("", None)
     )
     ceiling_finish: str = field(default="")
-    infill: PermanentLoadDefinition = field(default=PermanentLoadDefinition("", 0.0))
+    infill: PermanentLoadDefinition = field(default=PermanentLoadDefinition("", None))
     lowered: int = 0  # cm
     deflection_check: DeformationCheckResult | None = field(
         default=None, init=False
@@ -143,6 +152,7 @@ class Slab(metaclass=_SlabMeta):
             self.id = f"L{next(self._counter)}"
         self._validate_pillar_count()
         self._validate_lowered_not_negative()
+        self._resolve_finishes()
         self._setup_edges()
 
     @property
@@ -170,6 +180,43 @@ class Slab(metaclass=_SlabMeta):
                 f"Slab '{self.id}': lowered must be >= 0 cm, got {self.lowered}.",
                 slab_id=self.id,
             )
+
+    def _resolve_finishes(self) -> None:
+        """Store each layer with the full NBR 6120 description it matches
+
+        The tables accept part of a description; keeping the full one makes saved
+        files and the interface's choices agree. A material or thickness missing
+        from its table is refused here, when the slab is created, instead of
+        during the calculation.
+
+        References:
+            ABNT NBR 6120:2019 — Section 5.4, Tables 4, 7 and 8
+        """
+        top, infill = self.top_finish, self.infill
+        with suppress_logging():
+            if top.material_description:
+                material = TABLE_4.find_material(top.material_description)
+                self.top_finish = PermanentLoadDefinition(
+                    material.description, top.thickness
+                )
+            if self.ceiling_finish:
+                self.ceiling_finish = TABLE_8.find_material(
+                    self.ceiling_finish
+                ).description
+            if infill.material_description:
+                material = TABLE_7.find_material(infill.material_description)
+                self.infill = PermanentLoadDefinition(
+                    material.description, infill.thickness
+                )
+            self._finishes_weight()  # checks the floor finish thickness too
+
+    def _finishes_weight(self) -> float:
+        """Return the weight (kN/m²) of the floor finish, ceiling and infill"""
+        return (
+            SuperficialLoads.get_top_finish_weight(*self.top_finish)
+            + SuperficialLoads.get_ceiling_weight(self.ceiling_finish)
+            + SuperficialLoads.get_infill_weight(*self.infill)
+        )
 
     def validate_lowered(self) -> None:
         """Check that the lowering fits within the shortest supporting beam
@@ -367,10 +414,6 @@ class Slab(metaclass=_SlabMeta):
         biggest = max(self.effective_dimensions)
         smallest = min(self.effective_dimensions)
         return (biggest / smallest) > ONE_WAY_SLAB_THRESHOLD_RATIO
-
-    def add_permanent_load(self, load: float) -> None:
-        """Adds a permanent load (kN/m²) to the slab's total permanent load."""
-        self.permanent_load += load
 
     @property
     def total_permanent_load(self) -> float:
@@ -654,11 +697,7 @@ class Slab(metaclass=_SlabMeta):
     def _resolve_permanent_load_without_own_weight(self) -> None:
         """Sets the permanent load (kN/m²) to the slab's total permanent load depending on the local."""
         log_operation("Resolving permanent load (no own weight)...")
-        self.permanent_load = (
-            SuperficialLoads.get_top_finish_weight(*(self.top_finish))
-            + SuperficialLoads.get_ceiling_weight(self.ceiling_finish)
-            + SuperficialLoads.get_infill_weight(*(self.infill))
-        )
+        self.permanent_load = self._finishes_weight()
 
     def _resolve_variable_load(self) -> None:
         """Sets the variable load (kN/m²) to the slab's total variable load depending on the local."""

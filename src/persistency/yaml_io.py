@@ -37,8 +37,8 @@ SECTION_COMMENTS: dict[str, str] = {
     "pillars": "Pilares: centro (x, y) e seção (width × depth), em cm",
     "beams": "Vigas contínuas: pilares em ordem, largura (cm), alinhamento e parede",
     "slabs": (
-        "Lajes: pilares de canto, uso (NBR 6120), carga permanente sem o peso "
-        "próprio (kN/m²) e rebaixo (cm)"
+        "Lajes: pilares de canto, uso, revestimento de piso, forro e enchimento "
+        "(NBR 6120) e rebaixo (cm)"
     ),
     "config": "Configurações: materiais, detalhamento, agressividade e pé-direito",
 }

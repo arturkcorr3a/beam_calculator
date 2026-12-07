@@ -36,11 +36,14 @@ class FinishLoad:
         kind: "top" (floor finish), "ceiling" or "infill".
         description: Engine description of the material.
         kn_m2: Load (kN/m²).
+        thickness_cm: Layer thickness (cm); None for a ceiling or a covering
+            tabulated without one.
     """
 
     kind: str
     description: str
     kn_m2: float
+    thickness_cm: float | None = None
 
 
 @dataclass(frozen=True, slots=True)

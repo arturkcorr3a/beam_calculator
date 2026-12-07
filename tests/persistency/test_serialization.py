@@ -4,12 +4,11 @@ from __future__ import annotations
 
 from src.config import APP_CONFIG, AppConfig
 from src.config_options import Aggregate, ExposureClass
-from src.loading.superficial_loads import SuperficialLoads
 from src.pavement_elements.continuous_beam import ContinuousBeam, WallDefinition
 from src.pavement_elements.geometry_utils import Alignment
 from src.pavement_elements.pavement import Pavement
 from src.pavement_elements.pillar import Pillar
-from src.pavement_elements.slab import Slab
+from src.pavement_elements.slab import PermanentLoadDefinition, Slab
 from src.persistency.serialization import config_to_dict, pavement_to_dict
 
 # ---------------------------------------------------------------------------
@@ -66,13 +65,11 @@ def _build_pavement() -> Pavement:
             top_right.id,
         ),
         local="Bedrooms",
+        top_finish=PermanentLoadDefinition(
+            "Floor coverings of residential and commercial buildings", 5.0
+        ),
+        ceiling_finish="Plasterboard ceiling, includes support structure",
     )
-    floor_covering = SuperficialLoads.get_top_finish_weight(
-        "Floor coverings of residential", thickness=5.0
-    )
-    ceiling = SuperficialLoads.get_ceiling_weight("plaster")
-    self_weight = SuperficialLoads.get_concrete_element_own_weight(slab.thickness / 100)
-    slab.add_permanent_load(floor_covering + ceiling + self_weight)
     pavement.add_slab(slab)
     return pavement
 
@@ -175,11 +172,34 @@ class TestPavementToDict:
             "slab local label should be preserved"
         )
 
-    def test_slab_permanent_load_is_float(self) -> None:
+    def test_slab_top_finish_is_nested(self) -> None:
         result = pavement_to_dict(_build_pavement())
-        perm = result["slabs"][0]["permanent_load"]
-        assert isinstance(perm, float), "permanent_load should be a float"
-        assert perm > 0, "permanent_load should be positive"
+        assert result["slabs"][0]["top_finish"] == {
+            "material": "Floor coverings of residential and commercial buildings "
+            "(gamma_{ap-m} = 20 kN/m³)",
+            "thickness": 5.0,
+        }, "top_finish should hold the material and thickness"
+
+    def test_slab_ceiling_finish_is_description(self) -> None:
+        result = pavement_to_dict(_build_pavement())
+        assert (
+            result["slabs"][0]["ceiling_finish"]
+            == "Plasterboard ceiling, includes support structure"
+        ), "ceiling_finish should hold the Table 8 description"
+
+    def test_slab_missing_layer_serializes_none(self) -> None:
+        """Write None for the infill the slab does not have"""
+        result = pavement_to_dict(_build_pavement())
+        assert result["slabs"][0]["infill"] is None, "no infill should be None"
+
+    def test_slab_without_layers_serializes_none(self) -> None:
+        pavement = _build_pavement()
+        slab = next(iter(pavement.slabs.values()))
+        slab.top_finish = PermanentLoadDefinition("", None)
+        slab.ceiling_finish = ""
+        result = pavement_to_dict(pavement)
+        layers = [result["slabs"][0][k] for k in ("top_finish", "ceiling_finish")]
+        assert layers == [None, None], "absent layers should serialize as None"
 
     def test_slab_lowered_defaults_to_zero(self) -> None:
         result = pavement_to_dict(_build_pavement())
@@ -190,7 +210,7 @@ class TestPavementToDict:
     def test_slab_omits_resolved_keys(self) -> None:
         result = pavement_to_dict(_build_pavement())
         slab = result["slabs"][0]
-        for absent_key in ("thickness", "variable_load"):
+        for absent_key in ("thickness", "permanent_load", "variable_load"):
             assert absent_key not in slab, (
                 f"resolved-only key '{absent_key}' should not be serialized"
             )

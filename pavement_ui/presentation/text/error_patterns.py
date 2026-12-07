@@ -214,6 +214,19 @@ PATTERNS: tuple[MessagePattern, ...] = (
         "Espessura de {num_n} cm não disponível para essa alvenaria (NBR 6120, Tabela 2).",
     ),
     _p(
+        r"^No material matching '(?P<value>[^']*)' was found\.$",
+        "Material “{value}” não encontrado (NBR 6120, Tabelas 4, 7 e 8).",
+    ),
+    _p(
+        rf"^Thickness (?P<num_t>{_NUM}) cm not found for '(?P<value>[^']*)'$",
+        "Espessura de {num_t} cm não tabelada para esse revestimento "
+        "(NBR 6120, Tabela 4).",
+    ),
+    _p(
+        r"^Thickness None cm not found for '(?P<value>[^']*)'$",
+        "Esse revestimento exige uma espessura da NBR 6120, Tabela 4.",
+    ),
+    _p(
         r"^No location matching '(?P<value>[^']*)' was found\.$",
         "Uso “{value}” não encontrado na categoria da edificação (NBR 6120, Tabela 10).",
     ),

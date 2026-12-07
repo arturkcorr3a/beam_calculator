@@ -9,6 +9,11 @@ from enum import Enum, auto
 from typing import Final
 
 from pavement_ui.presentation.text.category_labels import CATEGORY_LABELS
+from pavement_ui.presentation.text.finish_labels import (
+    CEILING_LABELS,
+    COVERING_LABELS,
+    INFILL_LABELS,
+)
 from pavement_ui.presentation.text.masonry_labels import MASONRY_LABELS
 from pavement_ui.presentation.text.usage_labels import USAGE_LABELS
 
@@ -22,6 +27,9 @@ class OptionKind(Enum):
     CATEGORY = auto()
     USAGE = auto()
     MASONRY = auto()
+    COVERING = auto()
+    CEILING = auto()
+    INFILL = auto()
     LOG_LEVEL = auto()
     SLAB_TYPE = auto()
     EDGE = auto()
@@ -81,6 +89,12 @@ def _labels(kind: OptionKind) -> Mapping[str, str]:
             return CATEGORY_LABELS
         case OptionKind.USAGE:
             return USAGE_LABELS
+        case OptionKind.COVERING:
+            return COVERING_LABELS
+        case OptionKind.CEILING:
+            return CEILING_LABELS
+        case OptionKind.INFILL:
+            return INFILL_LABELS
         case OptionKind.SLAB_TYPE:
             return _SLAB_TYPES
         case OptionKind.EDGE:

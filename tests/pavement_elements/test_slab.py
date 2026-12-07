@@ -14,6 +14,7 @@ from src.errors import (
     SlabInputError,
     SlabLoweredTooMuchError,
     SlabThicknessExceededError,
+    TableLookupError,
     UnknownPillarError,
 )
 from src.loading.superficial_loads import SuperficialLoads
@@ -29,6 +30,11 @@ from src.pavement_elements.slab import (
 from src.pavement_elements.slab_edge import Edges
 from src.properties.concrete import Concrete
 from tests.helpers import assert_approx, centroid_preserving_beam_width
+
+RESIDENTIAL_FINISH = (
+    "Floor coverings of residential and commercial buildings (gamma_{ap-m} = 20 kN/m³)"
+)
+PLASTERBOARD_CEILING = "Plasterboard ceiling, includes support structure"
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -202,22 +208,95 @@ class TestIdentity:
 
 
 # ---------------------------------------------------------------------------
-# TestAddPermanentLoad
+# TestFinishesValidation
 # ---------------------------------------------------------------------------
 
 
-class TestAddPermanentLoad:
-    """add_permanent_load accumulates on the permanent_load field."""
+class TestFinishesValidation:
+    """The floor finish, ceiling and infill are looked up in NBR 6120 when the slab is created."""
 
-    def test_accumulates(self) -> None:
+    def test_no_layers_by_default(self) -> None:
+        """Start without layers and with no permanent load"""
         s = Slab(corner_pillar_ids=("P1", "P2", "P3", "P4"), local="Bedrooms")
-        s.add_permanent_load(3.0)
-        s.add_permanent_load(2.0)
-        assert_approx(s.permanent_load, 5.0, "permanent_load should accumulate to 5.0")
-
-    def test_initial_load_is_zero(self) -> None:
-        s = Slab(corner_pillar_ids=("P1", "P2", "P3", "P4"), local="Bedrooms")
+        assert s.top_finish.material_description == "", "no floor finish by default"
+        assert s.ceiling_finish == "", "no ceiling by default"
+        assert s.infill.material_description == "", "no infill by default"
         assert_approx(s.permanent_load, 0.0, "initial permanent_load should be 0")
+
+    def test_accepts_tabulated_layers(self) -> None:
+        """Accept a Table 4 finish, a Table 8 ceiling and a Table 7 infill"""
+        s = Slab(
+            corner_pillar_ids=("P1", "P2", "P3", "P4"),
+            local="Bedrooms",
+            top_finish=PermanentLoadDefinition(RESIDENTIAL_FINISH, 5.0),
+            ceiling_finish=PLASTERBOARD_CEILING,
+            infill=PermanentLoadDefinition("Expanded clay", 10.0),
+        )
+        assert s.ceiling_finish == PLASTERBOARD_CEILING, "ceiling should be kept"
+
+    def test_stores_full_descriptions(self) -> None:
+        """Keep the full table description when created from part of it"""
+        s = Slab(
+            corner_pillar_ids=("P1", "P2", "P3", "P4"),
+            local="Bedrooms",
+            top_finish=PermanentLoadDefinition("floor coverings of residential", 5.0),
+            ceiling_finish="Plasterboard",
+            infill=PermanentLoadDefinition("expanded clay", 10.0),
+        )
+        assert s.top_finish == PermanentLoadDefinition(RESIDENTIAL_FINISH, 5.0), (
+            "top finish should store the full Table 4 description"
+        )
+        assert s.ceiling_finish == PLASTERBOARD_CEILING, (
+            "ceiling should store the full Table 8 description"
+        )
+        assert s.infill == PermanentLoadDefinition("Expanded clay", 10.0), (
+            "infill should store the full Table 7 description"
+        )
+
+    def test_rejects_unknown_finish_material(self) -> None:
+        with pytest.raises(TableLookupError):
+            Slab(
+                corner_pillar_ids=("P1", "P2", "P3", "P4"),
+                local="Bedrooms",
+                top_finish=PermanentLoadDefinition("Marble slab", 5.0),
+            )
+
+    def test_rejects_untabulated_finish_thickness(self) -> None:
+        """Refuse 6 cm: Table 4 lists only 5 and 7 cm for residential coverings"""
+        with pytest.raises(TableLookupError):
+            Slab(
+                corner_pillar_ids=("P1", "P2", "P3", "P4"),
+                local="Bedrooms",
+                top_finish=PermanentLoadDefinition(RESIDENTIAL_FINISH, 6.0),
+            )
+
+    def test_rejects_unknown_ceiling(self) -> None:
+        with pytest.raises(TableLookupError):
+            Slab(
+                corner_pillar_ids=("P1", "P2", "P3", "P4"),
+                local="Bedrooms",
+                ceiling_finish="Wooden ceiling",
+            )
+
+    def test_rejects_unknown_infill(self) -> None:
+        with pytest.raises(TableLookupError):
+            Slab(
+                corner_pillar_ids=("P1", "P2", "P3", "P4"),
+                local="Bedrooms",
+                infill=PermanentLoadDefinition("Sand", 10.0),
+            )
+
+    def test_resolved_load_sums_the_tabulated_layers(self) -> None:
+        """Sum 1.0 (5 cm covering) + 0.15 (plasterboard) + 0.6 (10 cm of expanded clay)"""
+        s = Slab(
+            corner_pillar_ids=("P1", "P2", "P3", "P4"),
+            local="Bedrooms",
+            top_finish=PermanentLoadDefinition(RESIDENTIAL_FINISH, 5.0),
+            ceiling_finish=PLASTERBOARD_CEILING,
+            infill=PermanentLoadDefinition("Expanded clay", 10.0),
+        )
+        s._resolve_permanent_load_without_own_weight()  # pyright: ignore[reportPrivateUsage]
+        assert_approx(s.permanent_load, 1.75, "permanent_load should be 1.75 kN/m²")
 
 
 # ---------------------------------------------------------------------------
@@ -231,7 +310,7 @@ class TestTotalPermanentLoad:
     def test_adds_own_weight(self) -> None:
         """Add 25 kN/m³ × 0.10 m = 2.5 kN/m² to 3.0 kN/m² of finishes"""
         s = Slab(corner_pillar_ids=("P1", "P2", "P3", "P4"), local="Bedrooms")
-        s.add_permanent_load(3.0)
+        s.permanent_load = 3.0
         s.thickness = 10
         assert_approx(
             s.total_permanent_load, 5.5, "total_permanent_load should be 5.5 kN/m²"
@@ -240,7 +319,7 @@ class TestTotalPermanentLoad:
     def test_follows_thickness_changes(self) -> None:
         """Recompute the own weight when the thickness changes"""
         s = Slab(corner_pillar_ids=("P1", "P2", "P3", "P4"), local="Bedrooms")
-        s.add_permanent_load(3.0)
+        s.permanent_load = 3.0
         s.thickness = 10
         _ = s.total_permanent_load
         s.thickness = 12
@@ -251,7 +330,7 @@ class TestTotalPermanentLoad:
     def test_does_not_change_permanent_load(self) -> None:
         """Keep permanent_load as finishes only"""
         s = Slab(corner_pillar_ids=("P1", "P2", "P3", "P4"), local="Bedrooms")
-        s.add_permanent_load(3.0)
+        s.permanent_load = 3.0
         s.thickness = 10
         _ = s.total_permanent_load
         assert_approx(s.permanent_load, 3.0, "permanent_load should stay 3.0 kN/m²")
@@ -851,9 +930,9 @@ class TestResolveLoads:
         s = Slab(
             corner_pillar_ids=("P1", "P2", "P3", "P4"),
             local="Bedrooms",
-            top_finish=PermanentLoadDefinition("mat", 2.0),
-            ceiling_finish="plaster",
-            infill=PermanentLoadDefinition("sand", 3.0),
+            top_finish=PermanentLoadDefinition(RESIDENTIAL_FINISH, 5.0),
+            ceiling_finish=PLASTERBOARD_CEILING,
+            infill=PermanentLoadDefinition("Soil", 3.0),
         )
         s._resolve_permanent_load_without_own_weight()  # pyright: ignore[reportPrivateUsage]
 

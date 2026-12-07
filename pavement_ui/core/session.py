@@ -12,6 +12,7 @@ from pavement_ui.core.model.project_name import project_name
 from pavement_ui.core.model.records import (
     BeamRecord,
     PillarRecord,
+    SlabLayers,
     SlabRecord,
     WallRecord,
 )
@@ -104,13 +105,18 @@ class ProjectSession:
         return record
 
     def add_slab(
-        self, corner_ids: Sequence[str], usage_key: str, lowered_cm: int
+        self,
+        corner_ids: Sequence[str],
+        usage_key: str,
+        lowered_cm: int,
+        layers: SlabLayers,
     ) -> SlabRecord:
         """Register a slab with the next ID; raises EngineRuleError if refused
 
         Args:
             corner_ids: IDs of the corner pillars.
             lowered_cm: Lowering below the floor level (cm).
+            layers: Floor covering, ceiling and infill.
         """
         self._ensure_idle()
         record = SlabRecord(
@@ -118,6 +124,7 @@ class ProjectSession:
             tuple(corner_ids),
             usage_key,
             lowered_cm,
+            layers,
         )
         self._engine.check_slab(record)
         self._set_records(self.records.with_slab(record))

@@ -12,6 +12,8 @@ References:
     v. 1. ISBN 978-85-7600-356-4.
 """
 
+# PAPER update the references to the 6th edition (2026), cited in the paper: the moment coefficients are Quadros 7.3 to 7.5 (p. 401-403), not Quadro 7.1 (2014); likewise Quadro 7.2 is on p. 400 and Eq. 7.16 on p. 399 (table_7_2, slab_deformation_checker)
+
 from src.data.carvalho.table_7.model import MomentCoefficients, SlabMomentEntry, Table7
 
 _CASES_DESCRIPTION = {

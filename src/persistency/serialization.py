@@ -9,10 +9,11 @@ from src.config import AppConfig
 from src.pavement_elements.continuous_beam import ContinuousBeam, WallDefinition
 from src.pavement_elements.pavement import Pavement
 from src.pavement_elements.pillar import Pillar
-from src.pavement_elements.slab import Slab
+from src.pavement_elements.slab import PermanentLoadDefinition, Slab
 from src.persistency.schema import (
     BeamDict,
     ConfigDict,
+    LayerDict,
     PavementDict,
     PillarDict,
     SlabDict,
@@ -77,22 +78,39 @@ def _beam_to_dict(beam: ContinuousBeam) -> BeamDict:
     }
 
 
+def _layer_to_dict(layer: PermanentLoadDefinition) -> LayerDict | None:
+    """Serializes a floor finish or infill layer to a plain dict.
+
+    Args:
+        layer: The layer to serialize; an empty description means no layer.
+
+    Returns:
+        A dict with the layer's material and thickness (cm), or None without a layer.
+    """
+    if layer.material_description == "":
+        return None
+    return {"material": layer.material_description, "thickness": layer.thickness}
+
+
 def _slab_to_dict(slab: Slab) -> SlabDict:
     """Serializes a slab to a plain dict.
 
-    The variable load and thickness are omitted because they are derived from
-    the usage and resolved during sizing.
+    The loads and thickness are omitted because they are derived from the
+    usage and the layers and resolved during sizing.
 
     Args:
         slab: The slab to serialize.
 
     Returns:
-        A dict with the slab's corner pillar ids, usage local, permanent load (kN/m²) and lowering (cm).
+        A dict with the slab's corner pillar ids, usage local, floor finish,
+        ceiling, infill and lowering (cm).
     """
     return {
         "corner_pillar_ids": list(slab.corner_pillar_ids),
         "local": slab.local,
-        "permanent_load": slab.permanent_load,
+        "top_finish": _layer_to_dict(slab.top_finish),
+        "ceiling_finish": slab.ceiling_finish or None,
+        "infill": _layer_to_dict(slab.infill),
         "lowered": slab.lowered,
     }
 
