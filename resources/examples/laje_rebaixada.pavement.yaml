@@ -109,21 +109,27 @@ beams:
       nominal_thickness: 14
       coating_thickness: 1
 
-# Lajes: pilares de canto, uso (NBR 6120), carga permanente sem o peso próprio (kN/m²) e rebaixo (cm)
+# Lajes: pilares de canto, uso, revestimento de piso, forro e enchimento (NBR 6120) e rebaixo (cm)
 slabs:
   - corner_pillar_ids: [P1, P2, P4, P5]
     local: Bedrooms
-    permanent_load: 0.0
+    top_finish: null
+    ceiling_finish: null
+    infill: null
     lowered: 0
 
   - corner_pillar_ids: [P2, P3, P7, P8]
     local: Bedrooms
-    permanent_load: 0.0
+    top_finish: null
+    ceiling_finish: null
+    infill: null
     lowered: 0
 
   - corner_pillar_ids: [P4, P5, P6, P7]
     local: Bedrooms
-    permanent_load: 0.0
+    top_finish: null
+    ceiling_finish: null
+    infill: null
     lowered: 5
 
 # Configurações: materiais, detalhamento, agressividade e pé-direito

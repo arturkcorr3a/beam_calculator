@@ -27,10 +27,17 @@ class BeamDict(TypedDict):
     wall: WallDict | None  # None: no wall on the beam
 
 
+class LayerDict(TypedDict):
+    material: str  # NBR 6120 description (Table 4 or 7)
+    thickness: float | None  # cm; None for materials tabulated without one
+
+
 class SlabDict(TypedDict):
     corner_pillar_ids: list[str]
     local: str
-    permanent_load: float
+    top_finish: LayerDict | None  # None: no floor finish
+    ceiling_finish: str | None  # NBR 6120 Table 8 description; None: no ceiling
+    infill: LayerDict | None  # None: no infill
     lowered: int  # cm;
 
 

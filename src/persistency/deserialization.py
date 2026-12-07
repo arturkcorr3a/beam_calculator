@@ -13,7 +13,7 @@ from src.pavement_elements.continuous_beam import ContinuousBeam, WallDefinition
 from src.pavement_elements.geometry_utils import Alignment
 from src.pavement_elements.pavement import Pavement
 from src.pavement_elements.pillar import Pillar
-from src.pavement_elements.slab import Slab
+from src.pavement_elements.slab import PermanentLoadDefinition, Slab
 from src.persistency.schema import (
     BeamDict,
     ConfigDict,
@@ -28,6 +28,7 @@ from src.properties.steel import Steel
 BEAM_CONTEXT = "Beam"
 CONFIG_CONTEXT = "Config"
 DOCUMENT_CONTEXT = "Document"
+LAYER_CONTEXT = "Slab layer"
 PILLAR_CONTEXT = "Pillar"
 SLAB_CONTEXT = "Slab"
 WALL_CONTEXT = "Wall"
@@ -177,6 +178,54 @@ def _beam_from_dict(data: BeamDict, remap: Callable[[str], str]) -> ContinuousBe
     )
 
 
+def _layer_from_dict(data: object, key: str) -> PermanentLoadDefinition:
+    """Rebuilds a floor finish or infill layer from its serialized dict.
+
+    Args:
+        data: The serialized layer mapping, or None without the layer.
+        key: The slab key the layer was read from, used in the error message.
+
+    Returns:
+        The reconstructed layer; an empty one when data is None.
+
+    Raises:
+        MalformedFileError: If the layer is not a mapping, its material is
+            missing or not a text, or its thickness is not a number.
+    """
+    if data is None:
+        return PermanentLoadDefinition("", None)
+    if not isinstance(data, Mapping):
+        raise MalformedFileError(f"'{key}' in {SLAB_CONTEXT} must be a mapping")
+    layer = cast(Mapping[str, object], data)
+    material = _require(layer, "material", LAYER_CONTEXT, object)
+    thickness = layer.get("thickness")
+    if not isinstance(material, str):
+        raise MalformedFileError(f"invalid material '{material}' in {LAYER_CONTEXT}")
+    if thickness is not None and (
+        isinstance(thickness, bool) or not isinstance(thickness, int | float)
+    ):
+        raise MalformedFileError(f"invalid thickness '{thickness}' in {LAYER_CONTEXT}")
+    return PermanentLoadDefinition(
+        material, None if thickness is None else float(thickness)
+    )
+
+
+def _ceiling_from_dict(data: SlabDict) -> str:
+    """Return the slab's ceiling description; empty when the key is absent or None
+
+    Raises:
+        MalformedFileError: If the ceiling is not a text.
+    """
+    ceiling = cast(object, data.get("ceiling_finish"))
+    if ceiling is None:
+        return ""
+    if not isinstance(ceiling, str):
+        raise MalformedFileError(
+            f"invalid ceiling_finish '{ceiling}' in {SLAB_CONTEXT}"
+        )
+    return ceiling
+
+
 def _slab_from_dict(data: SlabDict, remap: Callable[[str], str]) -> Slab:
     """Rebuilds a slab from its serialized dict.
 
@@ -188,11 +237,14 @@ def _slab_from_dict(data: SlabDict, remap: Callable[[str], str]) -> Slab:
         remap: Translates a saved pillar id to its reconstructed id.
 
     Returns:
-        The reconstructed slab, with its permanent load restored. A missing
-        lowered key (older files) defaults to 0 cm.
+        The reconstructed slab, with its floor finish, ceiling and infill.
+        Missing layer keys (older files) mean no layer, and a missing lowered
+        key defaults to 0 cm. The scalar ``permanent_load`` of older files is
+        ignored.
 
     Raises:
-        MalformedFileError: If a required key is missing or a pillar reference is unknown.
+        MalformedFileError: If a required key is missing, a layer is malformed
+            or a pillar reference is unknown.
     """
     corners = tuple(
         remap(pid)
@@ -200,13 +252,14 @@ def _slab_from_dict(data: SlabDict, remap: Callable[[str], str]) -> Slab:
             list[str], _require(data, "corner_pillar_ids", SLAB_CONTEXT, list)
         )
     )
-    slab = Slab(
+    return Slab(
         corner_pillar_ids=cast(tuple[str, str, str, str], corners),
         local=_require(data, "local", SLAB_CONTEXT, str),
+        top_finish=_layer_from_dict(data.get("top_finish"), "top_finish"),
+        ceiling_finish=_ceiling_from_dict(data),
+        infill=_layer_from_dict(data.get("infill"), "infill"),
         lowered=data.get("lowered", 0),
     )
-    slab.add_permanent_load(_require(data, "permanent_load", SLAB_CONTEXT, float))
-    return slab
 
 
 def pavement_from_dict(data: PavementDict) -> Pavement:

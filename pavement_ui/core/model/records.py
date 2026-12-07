@@ -63,6 +63,34 @@ class BeamRecord:
 
 
 @dataclass(frozen=True, slots=True)
+class LayerRecord:
+    """A floor covering or infill on the slab
+
+    Attributes:
+        material_key: Engine description of the material (NBR 6120 Table 4 or 7).
+        thickness_cm: Layer thickness (cm); None for a covering tabulated without one.
+    """
+
+    material_key: str
+    thickness_cm: float | None
+
+
+@dataclass(frozen=True, slots=True)
+class SlabLayers:
+    """The permanent loads on a slab besides its own weight; None for each one absent
+
+    Attributes:
+        covering: The floor covering (NBR 6120 Table 4).
+        ceiling_key: Engine description of the ceiling (NBR 6120 Table 8).
+        infill: The infill (NBR 6120 Table 7).
+    """
+
+    covering: LayerRecord | None = None
+    ceiling_key: str | None = None
+    infill: LayerRecord | None = None
+
+
+@dataclass(frozen=True, slots=True)
 class SlabRecord:
     """A registered slab
 
@@ -70,9 +98,11 @@ class SlabRecord:
         corner_ids: Corner pillar IDs, in the order typed (the engine requires 4).
         usage_key: Engine description of the usage (NBR 6120 Table 10 location).
         lowered_cm: How far the slab is lowered below the floor level (cm).
+        layers: Floor covering, ceiling and infill.
     """
 
     id: str
     corner_ids: tuple[str, ...]
     usage_key: str
     lowered_cm: int
+    layers: SlabLayers

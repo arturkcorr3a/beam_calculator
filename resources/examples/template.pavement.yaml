@@ -149,13 +149,52 @@ beams:
 #                        Common use corridors
 #                        Storage rooms
 #                      Os usos das outras categorias aparecem na janela da laje.
-#   permanent_load     carga permanente de revestimentos, forro e enchimentos
-#                      (kN/m²), sem o peso próprio da laje, que o programa soma
+#   top_finish         revestimento de piso (ABNT NBR 6120, Tabela 4), ou null
+#                      para nenhum. material e thickness (cm) precisam ser um
+#                      par da tabela. Nos três campos, basta um trecho da
+#                      descrição; ao salvar, o programa grava a descrição completa:
+#                        Floor coverings of residential and commercial buildings
+#                          thickness 5 ou 7 (1,0 ou 1,4 kN/m²)
+#                        Floor coverings of industrial buildings
+#                          thickness 5 ou 7 (1,7 ou 2,4 kN/m²)
+#                        Simple asphalt felt waterproofing
+#                          thickness 0.3, 0.4 ou 0.5
+#                        Roof waterproofing with asphalt felt and mechanical protection
+#                          thickness 10 ou 15
+#                        Internal raised floor with steel plates
+#                          thickness null (0,5 kN/m²)
+#                        Internal raised floor with polypropylene plates
+#                          thickness null (0,15 kN/m²)
+#   ceiling_finish     forro, dutos ou sprinklers sob a laje (ABNT NBR 6120,
+#                      Tabela 8), ou null para nenhum:
+#                        Mineral fiber ceiling, includes support structure (0,10 kN/m²)
+#                        Drywall ceiling, includes support structure (0,25 kN/m²)
+#                        Plasterboard ceiling, includes support structure (0,15 kN/m²)
+#                        PVC ceiling, includes support structure (0,10 kN/m²)
+#                        Aluminum plate ceiling, includes support structure (0,10 kN/m²)
+#                        Ventilation ducts, without thermal insulation (0,20 kN/m²)
+#                        Air conditioning ducts, with thermal insulation (0,30 kN/m²)
+#                        Automatic sprinkler distribution network with nominal diameter up to 65 mm (0,10 kN/m²)
+#                        Automatic sprinkler distribution network with nominal diameter up to 80 mm (0,15 kN/m²)
+#   infill             enchimento sobre a laje, comum em lajes rebaixadas (ABNT
+#                      NBR 6120, Tabela 7), ou null para nenhum. thickness é
+#                      livre (cm); o peso é o peso específico × a espessura:
+#                        Construction debris, rubble (15 kN/m³)
+#                        Autoclaved aerated concrete blocks (5,5 kN/m³)
+#                        Expanded clay (6 kN/m³)
+#                        Lightweight concrete (with expanded clay) (18 kN/m³)
+#                        Soil (18 kN/m³)
+#                        High-density expanded polystyrene (EPS) (0,3 kN/m³)
+#                      O peso próprio da laje não entra aqui: o programa o soma.
 #   lowered            rebaixo da laje em relação ao piso (cm); opcional, padrão 0
 slabs:
   - corner_pillar_ids: [P1, P2, P3, P4]
     local: Bedrooms
-    permanent_load: 1.15
+    top_finish:
+      material: Floor coverings of residential and commercial buildings (gamma_{ap-m} = 20 kN/m³)
+      thickness: 5.0
+    ceiling_finish: Plasterboard ceiling, includes support structure
+    infill: null
     lowered: 0
 
 

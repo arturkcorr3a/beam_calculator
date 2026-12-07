@@ -22,8 +22,8 @@ Geometry (all coordinates/sections in cm):
   faces, the bottom beam with the bottom faces, the left beam with the left
   faces and the right beam with the right faces.
 - 1 slab (L1) spanning the four pillars.
-- Residential loads (NBR 6120): bedroom live load + floor covering, ceiling
-  plaster and slab self-weight as permanent load.
+- Residential loads (NBR 6120): bedroom live load + floor covering and
+  plasterboard ceiling as permanent load, plus the slab self-weight.
 
 Note on outer alignment
 ------------------------
@@ -49,12 +49,11 @@ import matplotlib.pyplot as plt
 from matplotlib.patches import Rectangle
 
 from src.examples.simple_example import SimpleExample
-from src.loading.superficial_loads import SuperficialLoads
 from src.pavement_elements.continuous_beam import ContinuousBeam, WallDefinition
 from src.pavement_elements.geometry_utils import Alignment, Axis
 from src.pavement_elements.pavement import Pavement
 from src.pavement_elements.pillar import Pillar
-from src.pavement_elements.slab import Slab
+from src.pavement_elements.slab import PermanentLoadDefinition, Slab
 
 
 # ==============================================================================
@@ -109,17 +108,12 @@ def build_pavement() -> Pavement:
             top_right.id,
         ),
         local="Bedrooms",  # residential usage
+        # Residential permanent load (NBR 6120); the own weight is added by the slab
+        top_finish=PermanentLoadDefinition(
+            "Floor coverings of residential and commercial buildings", 5.0
+        ),  # 1.0 kN/m²
+        ceiling_finish="Plasterboard ceiling, includes support structure",  # 0.15 kN/m²
     )
-
-    # Residential permanent load (NBR 6120): finish + ceiling + self-weight ---
-    floor_covering = SuperficialLoads.get_top_finish_weight(
-        "Floor coverings of residential", thickness=5.0
-    )  # kN/m²
-    ceiling = SuperficialLoads.get_ceiling_weight("plaster")  # kN/m²
-    self_weight = SuperficialLoads.get_concrete_element_own_weight(
-        slab.thickness / 100  # cm -> m
-    )  # kN/m²
-    slab.add_permanent_load(floor_covering + ceiling + self_weight)
 
     pavement.add_slab(slab)
     return pavement

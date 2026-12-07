@@ -2,7 +2,7 @@
 
 from pavement_ui.core.results.slab_result import DeflectionCheck, FinishLoad, SlabResult
 from pavement_ui.presentation.formatting.elements import fmt_dims_cm
-from pavement_ui.presentation.formatting.numbers import fmt_number
+from pavement_ui.presentation.formatting.numbers import fmt_length_cm, fmt_number
 from pavement_ui.presentation.report.painters.vector_painter import vector_figure
 from pavement_ui.presentation.report.report_builder import ReportBuilder
 from pavement_ui.presentation.results.slab.slab_texts import (
@@ -21,16 +21,30 @@ _FINISH_NAMES = {
     "ceiling": s.FINISH_CEILING,
     "infill": s.FINISH_INFILL,
 }
+_FINISH_KINDS = {
+    "top": OptionKind.COVERING,
+    "ceiling": OptionKind.CEILING,
+    "infill": OptionKind.INFILL,
+}
 
 
 def _kn_m2(value: float) -> str:
     return fmt_number(value, 2)
 
 
+def _finish_description(finish: FinishLoad) -> str:
+    kind = _FINISH_KINDS.get(finish.kind)
+    name = finish.description if kind is None else label(kind, finish.description)
+    if finish.thickness_cm is None:
+        return name
+    thickness = fmt_length_cm(finish.thickness_cm)
+    return s.FINISH_WITH_THICKNESS.format(name=name, thickness=thickness)
+
+
 def _finish_row(finish: FinishLoad) -> list[str]:
     return [
         _FINISH_NAMES.get(finish.kind, finish.kind),
-        finish.description,
+        _finish_description(finish),
         _kn_m2(finish.kn_m2),
     ]
 

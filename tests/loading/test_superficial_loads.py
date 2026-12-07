@@ -4,6 +4,7 @@ import pytest
 
 from src.config import APP_CONFIG
 from src.config_options import OccupancyCategory
+from src.errors import TableLookupError
 from src.loading.superficial_loads import SuperficialLoads
 from tests.helpers import assert_approx
 
@@ -63,6 +64,12 @@ class TestGetInfillWeight:
             == expected_weight
         ), "Negative infill thickness should return 0.0 kN/m²"
 
+    def test_missing_thickness_returns_zero(self) -> None:
+        assert (
+            SuperficialLoads.get_infill_weight("Construction debris, rubble", None)
+            == 0.0
+        ), "An infill without thickness should return 0.0 kN/m²"
+
 
 class TestGetCeilingWeight:
     """Tests for the ceiling weight in kN/m²."""
@@ -116,19 +123,24 @@ class TestGetTopFinishWeight:
             "An empty top finish description should return 0.0 kN/m²"
         )
 
-    def test_zero_thickness_returns_zero(self) -> None:
-        expected_weight = 0.0
-        assert (
+    def test_untabulated_thickness_raises(self) -> None:
+        """Refuse 0 cm: an empty description is the only way to have no finish"""
+        with pytest.raises(TableLookupError):
             SuperficialLoads.get_top_finish_weight(RESIDENTIAL_FLOOR, 0.0)
-            == expected_weight
-        ), "Zero top finish thickness should return 0.0 kN/m²"
 
-    def test_negative_thickness_returns_zero(self) -> None:
-        expected_weight = 0.0
-        assert (
-            SuperficialLoads.get_top_finish_weight(RESIDENTIAL_FLOOR, -1.0)
-            == expected_weight
-        ), "Negative top finish thickness should return 0.0 kN/m²"
+    def test_material_tabulated_without_thickness(self) -> None:
+        """Steel raised floor: 0.5 kN/m², tabulated without a thickness"""
+        assert_approx(
+            SuperficialLoads.get_top_finish_weight(
+                "Internal raised floor with steel plates", None
+            ),
+            0.5,
+            "Steel raised floor should give 0.5 kN/m²",
+        )
+
+    def test_missing_thickness_raises_for_thickness_material(self) -> None:
+        with pytest.raises(TableLookupError):
+            SuperficialLoads.get_top_finish_weight(RESIDENTIAL_FLOOR, None)
 
 
 class TestGetVariableUsageLoad:

@@ -75,6 +75,17 @@ SLAB_NO_USAGES_HINT: Final = (
     "A categoria “{category}” não tem usos de laje na NBR 6120, Tabela 10."
 )
 SLAB_LOWERED: Final = "Rebaixo (≥ 0)"
+LAYERS_FORM: Final = "Cargas permanentes (além do peso próprio)"
+LAYER_NONE: Final = "Nenhum"
+LAYER_COVERING: Final = "Revestimento de piso"
+LAYER_COVERING_THICKNESS: Final = "Espessura do revestimento"
+LAYER_NO_THICKNESS: Final = "não se aplica"
+LAYER_CEILING: Final = "Forro"
+LAYER_INFILL: Final = "Enchimento"
+LAYER_INFILL_THICKNESS: Final = "Espessura do enchimento"
+LAYERS_HINT: Final = (
+    "Pesos da NBR 6120 (Tabelas 4, 8 e 7). O peso próprio da laje é somado no cálculo."
+)
 SLAB_HINT: Final = "A espessura é pré-dimensionada no cálculo."
 SLAB_ADD: Final = "Incluir laje"
 SLAB_LIST: Final = "Lajes cadastradas"

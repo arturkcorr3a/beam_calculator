@@ -29,19 +29,19 @@ class SuperficialLoads:
         return own_weight
 
     @staticmethod
-    def get_infill_weight(material_description: str, thickness: float) -> float:
+    def get_infill_weight(material_description: str, thickness: float | None) -> float:
         """Calculate the weight of infill (kN/m²).
 
         Based on ABNT NBR 6120:2019, Table 7.
 
         Args:
-            material_description: Description of the infill material.
-            thickness: Thickness of the infill (cm).
+            material_description: Description of the infill material; empty for no infill.
+            thickness: Thickness of the infill (cm); None or non-positive for no infill.
 
         Returns:
             Weight of infill (kN/m²).
         """
-        if material_description == "" or thickness <= 0:
+        if material_description == "" or thickness is None or thickness <= 0:
             log_property(
                 "Infill material description is empty or thickness is non-positive. Returning 0.0 kN/m² for infill weight."
             )
@@ -70,21 +70,24 @@ class SuperficialLoads:
         return TABLE_8.find_material(material_description).weight
 
     @staticmethod
-    def get_top_finish_weight(material_description: str, thickness: float) -> float:
+    def get_top_finish_weight(
+        material_description: str, thickness: float | None
+    ) -> float:
         """Calculate the top finish weight load (kN/m²).
 
         Based on ABNT NBR 6120:2019, Table 4.
 
         Args:
-            material_description: Description of the top finish material.
-            thickness: Thickness of the top finish (cm).
+            material_description: Description of the top finish material; empty for no finish.
+            thickness: Thickness of the top finish (cm), one of the material's
+                tabulated values; None for materials tabulated without one.
 
         Returns:
             Top finish weight load (kN/m²).
         """
-        if material_description == "" or thickness <= 0:
+        if material_description == "":
             log_property(
-                "Top finish material description is empty or thickness is non-positive. Returning 0.0 kN/m² for top finish weight."
+                "Top finish material description is empty. Returning 0.0 kN/m² for top finish weight."
             )
             return 0.0
         return TABLE_4.find_material(material_description).get_weight(thickness)
