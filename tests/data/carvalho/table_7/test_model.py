@@ -1,5 +1,7 @@
 """Unit tests for src.data.carvalho.table_7.model (Table7 and SlabMomentEntry)."""
 
+import math
+
 import pytest
 
 from src.data.carvalho.table_7.data import TABLE_7
@@ -219,6 +221,92 @@ class TestTable7ConvenienceWrappers:
         result = table.get_mu_y(1.00, 1)
         expected = table.get_mu(1.00, 1).mu_y
         assert result == expected, "get_mu_y should equal get_mu(...).mu_y"
+
+
+# ---------------------------------------------------------------------------
+# Table data — physical limits of the positive moment coefficients
+# ---------------------------------------------------------------------------
+
+# Positive span moment of a beam under uniform load, as p·ℓ²/100 coefficients.
+_SIMPLY_SUPPORTED_BEAM = 100 / 8  # 12.50
+_PROPPED_CANTILEVER = 100 * 9 / 128  # 7.03
+_FIXED_FIXED_BEAM = 100 / 24  # 4.17
+
+
+class TestTable7PhysicalLimits:
+    """Sanity checks that the table holds positive moment coefficients (mu_x, mu_y).
+
+    Quadros 7.3 to 7.5 also list the negative moment coefficients (mu'_x, mu'_y),
+    which are easy to transcribe into the wrong column.
+    """
+
+    @pytest.mark.parametrize(
+        "case,expected_mu_x",
+        [
+            (1, _SIMPLY_SUPPORTED_BEAM),
+            pytest.param(
+                2,
+                _SIMPLY_SUPPORTED_BEAM,
+                marks=pytest.mark.xfail(
+                    strict=True, reason="book repeats the λ = 2.00 row (9.18)"
+                ),
+            ),
+            (5, _SIMPLY_SUPPORTED_BEAM),
+            pytest.param(
+                3,
+                _PROPPED_CANTILEVER,
+                marks=pytest.mark.xfail(strict=True, reason="book gives 7.61"),
+            ),
+            (4, _PROPPED_CANTILEVER),
+            (7, _PROPPED_CANTILEVER),
+            (6, _FIXED_FIXED_BEAM),
+            (8, _FIXED_FIXED_BEAM),
+            (9, _FIXED_FIXED_BEAM),
+        ],
+        ids=[f"case-{i}" for i in (1, 2, 5, 3, 4, 7, 6, 8, 9)],
+    )
+    def test_inf_entry_mu_x_is_the_beam_moment(
+        self, table: Table7, case: int, expected_mu_x: float
+    ) -> None:
+        """For λ → ∞ the slab spans ℓx as a beam supported like the long borders."""
+        result = table.get_mu_x(math.inf, case)
+        assert_approx(result, expected_mu_x, f"mu_x(λ=∞, case {case})", abs_tol=0.15)
+
+    @pytest.mark.parametrize(
+        "case", list(range(1, 10)), ids=[f"case-{i}" for i in range(1, 10)]
+    )
+    def test_inf_entry_mu_y_is_secondary(self, table: Table7, case: int) -> None:
+        """For λ → ∞ the slab is one-way, so mu_y is well below mu_x."""
+        result = table.get_mu(math.inf, case)
+        assert result.mu_y <= result.mu_x / 2, (
+            f"mu_y(λ=∞, case {case}) = {result.mu_y} should be at most half of "
+            f"mu_x = {result.mu_x}"
+        )
+
+    @pytest.mark.parametrize(
+        "case", list(range(1, 10)), ids=[f"case-{i}" for i in range(1, 10)]
+    )
+    def test_mu_x_does_not_decrease_with_lambda(self, table: Table7, case: int) -> None:
+        """mu_x grows as ℓy grows, from the square slab to the beam limit."""
+        mu_x = [entry.get_mu_x(case) for entry in table.entries]
+        assert mu_x == sorted(mu_x), f"mu_x of case {case} should not decrease: {mu_x}"
+
+    @pytest.mark.parametrize(
+        "lambda_val,case,mu_x,mu_y",
+        [
+            (1.00, 5, 2.15, 3.17),
+            (1.05, 6, 3.29, 2.07),
+            (math.inf, 6, 4.18, 0.97),
+        ],
+        ids=["case-5-lambda-1.00", "case-6-lambda-1.05", "case-6-lambda-inf"],
+    )
+    def test_matches_book_values(
+        self, table: Table7, lambda_val: float, case: int, mu_x: float, mu_y: float
+    ) -> None:
+        """Spot check of cells once transcribed from the wrong column or row."""
+        result = table.get_mu(lambda_val, case)
+        assert_approx(result.mu_x, mu_x, f"mu_x(λ={lambda_val}, case {case})")
+        assert_approx(result.mu_y, mu_y, f"mu_y(λ={lambda_val}, case {case})")
 
 
 # ---------------------------------------------------------------------------
