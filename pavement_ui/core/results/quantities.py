@@ -39,7 +39,7 @@ class ScheduleEntry:
     """One mark of the bar schedule
 
     Attributes:
-        kind_key: "bar", "clamp" or "stirrup".
+        kind_key: "bar", "skin", "clamp" or "stirrup".
         diameter_mm: Bar diameter (mm).
         unit_length_cm: Cut length of one piece (cm).
         total_length_cm: Cut length of all the pieces (cm).
