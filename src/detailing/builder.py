@@ -270,31 +270,29 @@ def _clear_spans(
 def _skin_bars(
     beam: ContinuousBeam, supports: tuple[Support, ...]
 ) -> list[DetailedSkinBars]:
-    """Lay each span's skin bars between the inner faces of its pillars
+    """Lay the beam's skin bars over its whole length, from the outer face of the first support to the outer face of the last one, less the nominal cover
 
-    The bars stay in the clear span, without entering the pillars. The rows are the layout's, centered in the band between the bottom and top bars. Spans without skin reinforcement get none.
+    The bars run continuously across the intermediate supports and are anchored in the end ones. Every span shares the beam's skin reinforcement, so the first span's is read. The rows are the layout's, centered in the band between the bottom and top bars. A beam without skin reinforcement gets none.
 
     References:
         ABNT NBR 6118:2026 — Section 17.3.5.2.3
     """
-    detailed: list[DetailedSkinBars] = []
-    for span, (start, end) in zip(beam.spans, pairwise(supports), strict=True):
-        skin = span.skin_reinforcement
-        if skin is None or skin.layout is None:
-            continue
-        layout = skin.layout
-        detailed.append(
-            DetailedSkinBars(
-                start_pillar_id=span.start_pillar_id,
-                end_pillar_id=span.end_pillar_id,
-                diameter_mm=layout.diameter_mm,
-                steel=skin.steel,
-                heights=layout.heights,
-                start=start.right,
-                end=end.left,
-            )
+    skin = beam.spans[0].skin_reinforcement
+    if skin is None or skin.layout is None:
+        return []
+    cover = RectangularBeam.nominal_covering  # cm
+    layout = skin.layout
+    return [
+        DetailedSkinBars(
+            start_pillar_id=beam.spans[0].start_pillar_id,
+            end_pillar_id=beam.spans[-1].end_pillar_id,
+            diameter_mm=layout.diameter_mm,
+            steel=skin.steel,
+            heights=layout.heights,
+            start=supports[0].left + cover,
+            end=supports[-1].right - cover,
         )
-    return detailed
+    ]
 
 
 def _side_height(height: float, slab: Slab | None) -> float:

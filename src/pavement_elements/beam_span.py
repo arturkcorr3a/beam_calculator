@@ -42,7 +42,7 @@ class Span:
     stirrups: Stirrups = field(init=False)
     skin_reinforcement: SkinReinforcement | None = field(
         default=None, init=False
-    )  # None when the beam is too low to need it
+    )  # the beam's, shared by all its spans; None when the beam is too low to need it
     deflection_check: DeformationCheckResult | None = field(
         default=None, init=False
     )  # ELS-DEF verification at the span's design point of greatest long-term deflection

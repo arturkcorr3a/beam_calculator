@@ -331,7 +331,7 @@ def _skin(
 
 
 class TestRoundSkinBars:
-    """Skin bar ends round inward, so they never enter the pillars."""
+    """Skin bar ends round inward, so they keep the nominal cover at the supports' outer faces."""
 
     def test_ends_round_inward(self) -> None:
         rounded = round_skin_bars(_skin(10.4, 234.6))
