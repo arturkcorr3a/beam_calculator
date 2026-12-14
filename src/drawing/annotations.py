@@ -50,14 +50,14 @@ def bar_hover(beam: DetailingBeam, bar: DetailedBar) -> HoverInfo:
 
 
 def skin_hover(skin: DetailedSkinBars) -> HoverInfo:
-    """Return the tooltip of a span's skin bars: mark, cut length, extent and row heights"""
+    """Return the tooltip of a beam's skin bars: mark, cut length, extent, pillars and row heights"""
     heights = ", ".join(fmt_len(y) for y in skin.heights)
     return HoverInfo(
         f"{skin.mark} · {skin.quantity} {PHI}{fmt_diam(skin.diameter_mm)} "
         f"{fmt_steel(skin.steel.name)} (pele)",
         (
             f"C = {fmt_len(skin.total_length)} cm",
-            f"x = {fmt_len(skin.start)} → {fmt_len(skin.end)} · vão {skin.span_name}",
+            f"x = {fmt_len(skin.start)} → {fmt_len(skin.end)} · {skin.span_name}",
             f"2 faces laterais · y = {heights}",
         ),
     )

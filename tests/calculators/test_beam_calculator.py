@@ -1216,6 +1216,25 @@ class TestRunIntegration:
             "the point with the widest band governs (cm)",
         )
 
+    def test_run_shares_one_skin_reinforcement_over_the_spans(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A 70 cm high two-span beam gets one skin reinforcement, shared by both spans"""
+        monkeypatch.setattr(APP_CONFIG, "pavement_concrete", Concrete.C25)
+        monkeypatch.setattr(APP_CONFIG, "pavement_steel", Steel.CA50)
+        spans = [
+            _make_span_stub(permanent_load=15.0, variable_load=5.0, length_cm=500.0),
+            _make_span_stub(permanent_load=25.0, variable_load=5.0, length_cm=700.0),
+        ]
+        beam_stub = _make_beam_stub(spans=spans, beam_id="V_two", height=70.0)
+
+        BeamCalculator(beam_stub, _make_registry()).run()  # type: ignore[arg-type]
+
+        assert spans[0].skin_reinforcement is not None, "h = 70 cm needs skin bars"
+        assert spans[0].skin_reinforcement is spans[1].skin_reinforcement, (
+            "the bars run over the whole beam, so both spans share them"
+        )
+
     def test_run_keeps_results_for_reading(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:

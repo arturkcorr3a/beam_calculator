@@ -25,7 +25,7 @@ class DetailingBeam:
         nominal_covering: Nominal cover c_nom (cm).
         supports: Extent of each pillar along the beam, left to right.
         clear_spans: The stretches between the pillars' inner faces, left to right.
-        skin_bars: Skin bars of the spans that need them, left to right; kept apart from ``bars``, which hold the top and bottom faces.
+        skin_bars: Skin bars of the beam, one set over its whole length (its pieces, left to right, once split); kept apart from ``bars``, which hold the top and bottom faces.
         lap_splices: Lap splices between bar runs, in the order they were made.
         analysis: Structural analysis of the dimensioned beam, used to place splices where the bars are least tensioned; None when not built from a dimensioned beam.
     """

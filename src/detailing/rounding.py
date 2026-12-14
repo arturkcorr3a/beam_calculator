@@ -108,7 +108,7 @@ def round_bar(beam: DetailingBeam, bar: DetailedBar) -> DetailedBar:
 def round_skin_bars(skin: DetailedSkinBars) -> DetailedSkinBars:
     """Return a copy of a span's skin bars with whole-centimeter ends
 
-    Each end rounds inward, so the bars never enter the pillars.
+    Each end rounds inward, so the bars keep the nominal cover at the supports' outer faces.
     """
     return replace(skin, start=round_up(skin.start), end=round_down(skin.end))
 

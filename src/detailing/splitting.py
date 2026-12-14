@@ -199,7 +199,7 @@ def _split_skin(
     ]
     pieces[-1] = replace(pieces[-1], end=skin.end)
     log_operation(
-        f"Split skin bars of span {skin.span_name} φ{skin.diameter_mm:g} [{skin.start:g}–{skin.end:g}] ({skin.total_length:g} cm) into "
+        f"Split skin bars {skin.span_name} φ{skin.diameter_mm:g} [{skin.start:g}–{skin.end:g}] ({skin.total_length:g} cm) into "
         + ", ".join(f"[{p.start:g}–{p.end:g}]" for p in pieces)
     )
     return pieces

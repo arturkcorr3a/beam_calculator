@@ -8,13 +8,13 @@ SIDES = 2  # one bar on each side face of the web
 
 @dataclass(kw_only=True)
 class DetailedSkinBars:
-    """The skin bars of one span: identical straight bars in rows, one bar on each side face per row
+    """The skin bars of a beam, or a piece of them: identical straight bars in rows, one bar on each side face per row
 
     Positions follow the beam's analysis axis.
 
     Attributes:
-        start_pillar_id: Pillar at the span's start.
-        end_pillar_id: Pillar at the span's end.
+        start_pillar_id: First pillar the bars cross.
+        end_pillar_id: Last pillar the bars cross.
         diameter_mm: Bar diameter φ (mm).
         heights: Height of each row's bar axis, from the bottom face of the section, bottom to top (cm).
         start: Left end of the bars (cm).
@@ -49,7 +49,7 @@ class DetailedSkinBars:
 
     @property
     def span_name(self) -> str:
-        """Return the span's name, e.g. "P1–P2" """
+        """Return the pillars the bars run between, e.g. "P1–P3" """
         return f"{self.start_pillar_id}–{self.end_pillar_id}"
 
     @property

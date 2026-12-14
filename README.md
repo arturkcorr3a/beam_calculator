@@ -91,11 +91,13 @@ python -m pavement_ui
 - **Ultimate limit state in bending and shear**, with normal combinations only
   (ABNT NBR 6118, Table 11.1). Torsion and crack width (ELS-W) are not
   checked.
-- **Skin bars stop at the pillar faces.** Beams taller than 60 cm get their
-  minimum skin bars per span (ABNT NBR 6118, 17.3.5.2.3), detailed, drawn and
-  counted in the quantities, marked "(PELE)". The bars of each span run in its
-  clear span only, from pillar face to pillar face, with no anchorage length
-  into the supports.
+- **Skin bars run over the whole beam.** Beams taller than 60 cm get their
+  minimum skin bars (ABNT NBR 6118, 17.3.5.2.3), detailed, drawn and counted
+  in the quantities, marked "(PELE)". One layout, the governing one among the
+  interest points of all spans, runs continuously from the outer face of the
+  first support to the outer face of the last one, less the nominal cover,
+  straight and without hooks (split with laps past 12 m); the anchorage
+  length inside the end supports is not checked.
 - **Deflection (ELS-DEF)** is checked against the visual acceptability limit
   l/250 only.
 - **One steel and one concrete class per project**, passive reinforcement only

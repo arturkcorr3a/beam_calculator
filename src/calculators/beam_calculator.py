@@ -61,7 +61,7 @@ class BeamCalculator:
 
         Each interior support is dimensioned by both adjacent spans; only the governing result (see ``_keep_governing_support_results``) is stored and checked for deformation. Each span keeps the deformation check of its point with the greatest long-term deflection (see ``_store_deflection_checks``). Once chosen, each span's bottom bars are extended into its supports where needed (see ``carry_span_bars_to_supports``), and then the end supports get the bars they lack to anchor the compression strut (see ``anchor_outer_supports``).
 
-        Right after its stirrups are coordinated, and before the deformation check, each span gets its skin reinforcement (see ``_build_skin_reinforcement``).
+        Once every span's stirrups are coordinated, and before the deformation check, the beam gets one skin reinforcement from the interest points of all its spans, shared by every span (see ``_build_skin_reinforcement``).
 
         The deformation check reads its moments and deflections from a second analysis under the quasi-permanent combination; the beam keeps the g + q analysis.
         """
@@ -123,15 +123,23 @@ class BeamCalculator:
                     )
                 )
             coordinate_span(calculators, span.stirrups)
-            span.skin_reinforcement = self._build_skin_reinforcement(
-                structural_beam, calculators
-            )
             span_calculators.append(calculators)
             span.stirrups.distribute(analysis, start, end)
             results.extend(
                 (position, calculator)
                 for (position, _), calculator in zip(points, calculators, strict=True)
             )
+
+        skin = self._build_skin_reinforcement(
+            structural_beam,
+            [
+                calculator
+                for calculators in span_calculators
+                for calculator in calculators
+            ],
+        )
+        for span in self._beam.spans:
+            span.skin_reinforcement = skin
 
         self._beam.analysis = analysis
         self._beam.reinforcement = []
@@ -600,7 +608,9 @@ class BeamCalculator:
     def _build_skin_reinforcement(
         self, structural_beam: RectangularBeam, calculators: list[RebarCalculator]
     ) -> SkinReinforcement | None:
-        """Chooses a span's skin reinforcement from its coordinated interest points, or None when the beam is low enough to omit it.
+        """Chooses the beam's skin reinforcement from the coordinated interest points of all its spans, or None when the beam is low enough to omit it.
+
+        The bars run continuously over the whole beam, so one layout serves every span.
 
         Raises:
             SkinSteelError: Propagated from ``SkinReinforcement`` if the steel is not CA-50/CA-60.
