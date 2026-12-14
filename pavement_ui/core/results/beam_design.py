@@ -64,6 +64,30 @@ class StirrupDesign:
 
 
 @dataclass(frozen=True, slots=True)
+class SkinAnchorageEntry:
+    """Anchorage of the skin bars inside one end pillar
+
+    Attributes:
+        left: Whether the pillar is the beam's first one; otherwise the last.
+        hooked: Whether the bars end in hooks bent horizontally into the web.
+        good_adherence: Whether every row of bars sits in a good bond zone.
+        lb_cm: Basic anchorage length l_b (cm).
+        lb_nec_cm: Necessary anchorage length l_b,nec of the final bars (cm).
+        available_cm: Length from the pillar's inner face to the bars' end (cm).
+
+    References:
+        ABNT NBR 6118:2026 — Sections 9.4.2.5 and 17.3.5.2.3
+    """
+
+    left: bool
+    hooked: bool
+    good_adherence: bool
+    lb_cm: float
+    lb_nec_cm: float
+    available_cm: float
+
+
+@dataclass(frozen=True, slots=True)
 class SkinDesign:
     """Skin reinforcement of a span, on each face of the web
 
@@ -75,6 +99,7 @@ class SkinDesign:
         spacing_cm: Distance between the bars (cm).
         band_start_cm: Band edge on the bottom bars, from the bottom face (cm).
         band_end_cm: Band edge on the top bars, from the bottom face (cm).
+        anchorages: Anchorage inside the first and the last pillar, in that order.
 
     References:
         ABNT NBR 6118:2026 — Sections 17.3.5.2.3 and 18.3.5
@@ -87,6 +112,7 @@ class SkinDesign:
     spacing_cm: float
     band_start_cm: float
     band_end_cm: float
+    anchorages: tuple[SkinAnchorageEntry, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)

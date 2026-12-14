@@ -1,7 +1,7 @@
 """Section 4 of the beam report: properties, points, bending, anchorage, stirrups, skin bars."""
 
 from pavement_ui.core.results.beam_design import AnchorageEntry
-from pavement_ui.core.results.beam_result import BeamResult
+from pavement_ui.core.results.beam_result import BeamResult, SpanResult
 from pavement_ui.core.results.materials import MaterialsInfo
 from pavement_ui.core.results.reinforcement import ClampSpec, StirrupSpec
 from pavement_ui.presentation.formatting.elements import fmt_point_label
@@ -266,6 +266,40 @@ def _write_skin(builder: ReportBuilder, result: BeamResult) -> None:
             s.COL_SKIN_BARS,
             s.COL_SKIN_EF,
             s.COL_SKIN_BAND,
+        ],
+        rows,
+    )
+    _write_skin_anchorage(builder, spans)
+
+
+def _write_skin_anchorage(builder: ReportBuilder, spans: list[SpanResult]) -> None:
+    """One row per end pillar; every span shares the beam's skin bars, so the first one is read"""
+    design = spans[0].skin_design
+    assert design is not None  # the caller keeps only spans with skin bars
+    if not design.anchorages:
+        return
+    builder.paragraph(s.SKIN_ANCHORAGE_TEXT, muted=True)
+    rows = [
+        [
+            spans[0].start_label if entry.left else spans[-1].end_label,
+            s.LEFT if entry.left else s.RIGHT,
+            s.BOND_GOOD if entry.good_adherence else s.BOND_POOR,
+            fmt_number(entry.lb_cm, 1),
+            fmt_number(entry.lb_nec_cm, 1),
+            fmt_number(entry.available_cm, 1),
+            s.ANCHORAGE_HOOKED if entry.hooked else s.ANCHORAGE_STRAIGHT,
+        ]
+        for entry in design.anchorages
+    ]
+    builder.table(
+        [
+            s.COL_PILLAR,
+            s.COL_SIDE,
+            s.COL_BOND_ZONE,
+            s.COL_LB,
+            s.COL_LB_NEC,
+            s.COL_SKIN_AVAILABLE,
+            s.COL_ANCHORAGE,
         ],
         rows,
     )

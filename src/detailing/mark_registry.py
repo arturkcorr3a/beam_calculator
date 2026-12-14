@@ -40,12 +40,14 @@ class SkinKey:
 
     Attributes:
         diameter_mm: Bar diameter φ (mm).
-        length: Cut length of one bar (cm).
+        straight_length: Length of the straight segment (cm).
+        hooks: Bend diameter and cut length of each hook, (0, 0) without one, sorted so the end they are on does not matter (cm).
     """
 
     diameter_mm: float
     steel: Steel
-    length: float  # cm
+    straight_length: float  # cm
+    hooks: tuple[tuple[float, float], tuple[float, float]]
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -105,9 +107,18 @@ def _hook_key(hook: HookGeometry | None, length: float) -> tuple[float, float]:
 
 
 def skin_key(skin: DetailedSkinBars) -> SkinKey:
-    """Return the identity of a span's skin bars: diameter, steel and cut length"""
+    """Return the identity of a beam's skin bars: diameter, steel, straight length and hooks, whichever end they are on"""
+    first, second = sorted(
+        (
+            _hook_key(skin.left_hook, skin.left_hook_length),
+            _hook_key(skin.right_hook, skin.right_hook_length),
+        )
+    )
     return SkinKey(
-        diameter_mm=skin.diameter_mm, steel=skin.steel, length=skin.total_length
+        diameter_mm=skin.diameter_mm,
+        steel=skin.steel,
+        straight_length=skin.straight_length,
+        hooks=(first, second),
     )
 
 

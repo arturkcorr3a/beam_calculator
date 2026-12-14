@@ -113,6 +113,23 @@ class TestHookHeight:
         assert_approx(rebar.hook_height, expected_height, "CA-50 φ20 hook height")
 
 
+class TestStaticHooks:
+    """The static hook methods give the same values as a bar's properties."""
+
+    def test_standard_hook(self) -> None:
+        hook = Rebar.standard_hook_for(8.0, Steel.CA50)
+        assert_approx(hook.pin_diameter, 4.0, "5φ pin of a CA-50 φ8 (cm)")
+        assert_approx(hook.tip_length, 6.4, "8φ tip (cm)")
+
+    def test_length_and_height_match_the_bar(self) -> None:
+        rebar = Rebar(diameter_mm=16, steel=Steel.CA50)
+        hook = Rebar.standard_hook_for(16, Steel.CA50)
+        assert_approx(
+            Rebar.hook_length_for(16, hook), rebar.hook_length, "cut length (cm)"
+        )
+        assert_approx(Rebar.hook_height_for(16, hook), rebar.hook_height, "height (cm)")
+
+
 class TestSideHookLength:
     """Tests for the per-side hook lengths, zero when the hook is disabled."""
 

@@ -15,6 +15,7 @@ from src.errors import (
 from src.properties.steel import Steel
 from src.reinforcement.skin_reinforcement import SkinReinforcement
 from src.structural_elements.rectangular_beam import RectangularBeam
+from src.structural_elements.support import Support
 from tests.helpers import assert_approx
 
 _LAYER_EXTENT = 5.1  # cm, cover 2.5 + stirrup 1.0 + one φ16 layer
@@ -22,10 +23,15 @@ _CORNER_EXTENT = 4.5  # cm, cover 2.5 + stirrup 1.0 + a φ10 construction bar
 
 
 def _beam(width: float, height: float, steel: Steel = Steel.CA50) -> RectangularBeam:
-    """Build a beam double; the skin reinforcement only reads its steel and section"""
+    """Build a beam double on 40 cm pillars at x = 0 and 500 cm; the skin reinforcement reads its steel, section and supports"""
     return cast(
         RectangularBeam,
-        types.SimpleNamespace(steel=steel, width=width, height=height),
+        types.SimpleNamespace(
+            steel=steel,
+            width=width,
+            height=height,
+            supports=[Support(0.0, -20.0, 20.0), Support(500.0, 480.0, 520.0)],
+        ),
     )
 
 
@@ -211,3 +217,20 @@ class TestChoose:
             EnginePreconditionError, match="at least one interest point"
         ):
             skin.choose([])
+
+
+class TestAnchor:
+    """The skin bars are anchored in the first and last pillars only."""
+
+    def test_anchors_both_ends(self, skin: SkinReinforcement) -> None:
+        skin.layout = skin.choose_for(
+            effective_depth=65.0, bottom_extent=5.1, top_extent=4.5
+        )
+        skin.anchor(stirrup_inner_width=14.0, pillar_ids=("P1", "P2"))
+        assert skin.left_anchorage is not None, "anchored in the first pillar"
+        assert skin.right_anchorage is not None, "anchored in the last pillar"
+        assert not skin.left_anchorage.hooked, "40 cm pillars hold straight bars"
+
+    def test_unchosen_raises(self, skin: SkinReinforcement) -> None:
+        with pytest.raises(EnginePreconditionError, match="chosen before"):
+            skin.anchor(stirrup_inner_width=14.0, pillar_ids=("P1", "P2"))

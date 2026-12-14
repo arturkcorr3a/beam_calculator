@@ -87,6 +87,47 @@ class Rebar:
         """
         return self._hook_height(self._standard_hook)
 
+    @staticmethod
+    def standard_hook_for(diameter_mm: float, steel: Steel) -> HookGeometry:
+        """Return the standard 90° hook of a bar: Table 9.1 pin and 8φ tip
+
+        Args:
+            diameter_mm: Bar diameter φ (mm).
+
+        Raises:
+            BendPinUndefinedError: Propagated from the bending pin if the norm gives none for the bar.
+
+        References:
+            ABNT NBR 6118:2026 — Section 9.4.2.3
+        """
+        diameter_cm = diameter_mm / 10  # cm
+        return HookGeometry(
+            pin_diameter=steel.bend_pin_diameter(diameter_mm),
+            tip_length=HOOK_STRAIGHT_LENGTH_RATIO * diameter_cm,
+        )
+
+    @staticmethod
+    def hook_length_for(diameter_mm: float, hook: HookGeometry) -> float:
+        """Return a 90° hook's extra cut length (cm): π(D + φ)/4 + tip - (D/2 + φ)
+
+        Args:
+            diameter_mm: Bar diameter φ (mm).
+        """
+        diameter_cm = diameter_mm / 10  # cm
+        arc = pi * (hook.pin_diameter + diameter_cm) / 4  # cm
+        overlap = hook.pin_diameter / 2 + diameter_cm  # cm
+        return arc + hook.tip_length - overlap
+
+    @staticmethod
+    def hook_height_for(diameter_mm: float, hook: HookGeometry) -> float:
+        """Return a 90° hook's height (cm), from the bar's axis to the tip: D/2 + φ/2 + tip
+
+        Args:
+            diameter_mm: Bar diameter φ (mm).
+        """
+        diameter_cm = diameter_mm / 10  # cm
+        return hook.pin_diameter / 2 + diameter_cm / 2 + hook.tip_length
+
     @property
     def _standard_hook(self) -> HookGeometry:
         """Return the standard 90° hook: Table 9.1 pin and 8φ tip
@@ -94,23 +135,15 @@ class Rebar:
         Raises:
             BendPinUndefinedError: Propagated from the bending pin if the norm gives none for the bar.
         """
-        diameter_cm = self.diameter_mm / 10  # cm
-        return HookGeometry(
-            pin_diameter=self.steel.bend_pin_diameter(self.diameter_mm),
-            tip_length=HOOK_STRAIGHT_LENGTH_RATIO * diameter_cm,
-        )
+        return self.standard_hook_for(self.diameter_mm, self.steel)
 
     def _hook_length(self, hook: HookGeometry) -> float:
         """Return a 90° hook's extra cut length (cm): π(D + φ)/4 + tip - (D/2 + φ)"""
-        diameter_cm = self.diameter_mm / 10  # cm
-        arc = pi * (hook.pin_diameter + diameter_cm) / 4  # cm
-        overlap = hook.pin_diameter / 2 + diameter_cm  # cm
-        return arc + hook.tip_length - overlap
+        return self.hook_length_for(self.diameter_mm, hook)
 
     def _hook_height(self, hook: HookGeometry) -> float:
         """Return a 90° hook's height (cm), from the bar's axis to the tip: D/2 + φ/2 + tip"""
-        diameter_cm = self.diameter_mm / 10  # cm
-        return hook.pin_diameter / 2 + diameter_cm / 2 + hook.tip_length
+        return self.hook_height_for(self.diameter_mm, hook)
 
     def _side_hook(self, left: bool) -> HookGeometry:
         """Return the hook on one side: its own geometry, or the standard hook"""

@@ -5,6 +5,7 @@ from src.errors.anchorage import (
     AnchorageLengthError,
     ClampsDoNotFitError,
     HookDoesNotFitError,
+    SkinAnchorageError,
     SupportBarsShortError,
 )
 from src.errors.design import BeamDesignError
@@ -23,6 +24,7 @@ class TestAnchorageError:
             AnchorageLengthError,
             ClampsDoNotFitError,
             HookDoesNotFitError,
+            SkinAnchorageError,
             SupportBarsShortError,
         ):
             assert issubclass(leaf, AnchorageError), (
@@ -63,3 +65,18 @@ class TestLeafMessages:
             "Bars carried to support 1 (0.500 cm²) are below 0.333 of the span's "
             "area (1.000 cm²)."
         ), "the text should match the engine's message"
+
+    def test_skin(self) -> None:
+        error = SkinAnchorageError(
+            pillar_id="P1",
+            hooked=True,
+            available_length=16.5,
+            required_length=17.62,
+            min_pillar_width=20.12,
+        )
+        assert str(error) == (
+            "Skin bars cannot be anchored in end pillar P1: the hooked bars need "
+            "17.62 cm inside it, but only 16.50 cm are available. "
+            "Increase the pillar's dimension along the beam to at least 20.1 cm."
+        ), "the text should tell the user to enlarge the pillar"
+        assert error.min_pillar_width == 20.12, "the pillar width should be kept (cm)"

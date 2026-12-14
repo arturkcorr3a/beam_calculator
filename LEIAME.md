@@ -93,10 +93,13 @@ python -m pavement_ui
   altura recebem a armadura de pele mínima (ABNT NBR 6118, 17.3.5.2.3),
   detalhada, desenhada e contada nos quantitativos, com a marca "(PELE)". Um
   único arranjo, o que governa entre os pontos de interesse de todos os vãos,
-  corre sem interrupção da face externa do primeiro apoio à face externa do
-  último, menos o cobrimento nominal, reto e sem gancho (emendado por
-  traspasse acima de 12 m); o comprimento de ancoragem dentro dos apoios de
-  extremidade não é verificado.
+  passa contínuo pelos apoios intermediários (emendado por traspasse acima de
+  12 m) e é ancorado só dentro do primeiro e do último apoio, a partir da face
+  interna. Primeiro tenta-se a barra reta; se o l_b,nec não couber, a barra
+  recebe gancho de 90° dobrado no plano horizontal, para dentro da alma,
+  desde que ele caiba entre as barras das duas faces. Não há grampos: se nem
+  assim couber, o cálculo para e pede um pilar de extremidade maior ao longo
+  da viga.
 - **A flecha (ELS-DEF)** é verificada só contra o limite de aceitabilidade
   sensorial visual, l/250.
 - **Um aço e uma classe de concreto por projeto**, só armadura passiva (sem

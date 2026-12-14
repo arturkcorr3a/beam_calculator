@@ -276,4 +276,15 @@ class TestSkinMarks:
 
     def test_skin_key(self) -> None:
         key = skin_key(_skin())
-        assert (key.diameter_mm, key.length) == (8, 225.0), "diameter and length"
+        assert (key.diameter_mm, key.straight_length) == (8, 225.0), (
+            "diameter and straight length"
+        )
+        assert key.hooks == ((0, 0), (0, 0)), "straight skin bars have no hooks"
+
+    def test_hooked_skin_keys_ignore_the_end(self) -> None:
+        """A left hook and a right hook of the same bend and length give one key"""
+        hook = HookGeometry(pin_diameter=4.0, tip_length=6.4)
+        left = replace(_skin(), left_hook=hook, left_hook_length=5.0)
+        right = replace(_skin(), right_hook=hook, right_hook_length=5.0)
+        assert skin_key(left) == skin_key(right), "hooks are compared as a set"
+        assert skin_key(left) != skin_key(_skin()), "a hook changes the identity"

@@ -36,6 +36,7 @@ from src.properties.concrete import Concrete
 from src.properties.steel import Steel
 from src.structural_elements.rebar import HookGeometry
 from src.structural_elements.support import Support
+from tests.helpers import assert_approx
 
 _HOOK = HookGeometry(pin_diameter=5.0, tip_length=8.0)  # standard CA-50 φ10 hook
 
@@ -407,6 +408,39 @@ class TestSplitSkin:
             "every piece fits a commercial bar"
         )
         assert beam.lap_splices == [], "skin laps are not recorded"
+
+    def test_hooked_skin_keeps_hooks_on_the_end_pieces(self) -> None:
+        """A 1290 cm run with a 6 cm hook at each end: the hooks stay on the outer pieces, and each piece's cut length counts its hook"""
+        hook = HookGeometry(pin_diameter=4.0, tip_length=6.4)
+        beam = _beam(_bar(1200))
+        beam.skin_bars = [
+            replace(
+                _skin(0.0, 1290.0),
+                left_hook=hook,
+                left_hook_length=6.0,
+                right_hook=hook,
+                right_hook_length=6.0,
+            )
+        ]
+        split_long_bars(beam)
+        lap = round_up(construction_lap_length(8, Steel.CA50, True))  # cm
+        first, last = beam.skin_bars
+        assert (first.left_hook, first.right_hook) == (hook, None), (
+            "the first piece keeps the left hook only"
+        )
+        assert (last.left_hook, last.right_hook) == (None, hook), (
+            "the last piece keeps the right hook only"
+        )
+        assert (first.start, last.end) == (0.0, 1290.0), "the run's ends are kept (cm)"
+        assert first.end - last.start == lap, "pieces overlap by the lap (cm)"
+        assert_approx(
+            first.total_length + last.total_length - lap,
+            1302.0,
+            "the pieces add up to the run's cut length (cm)",
+        )
+        assert all(piece.total_length <= MAX_BAR_LENGTH for piece in beam.skin_bars), (
+            "every piece, hook included, fits a commercial bar"
+        )
 
     def test_skin_lap_longer_than_a_bar_raises(
         self, monkeypatch: pytest.MonkeyPatch

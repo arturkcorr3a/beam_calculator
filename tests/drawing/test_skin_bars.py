@@ -1,5 +1,7 @@
 """Skin bars on the detailing sheet: elevation, bar rows, sections, layer and legend."""
 
+from dataclasses import replace
+
 import pytest
 
 from src.detailing.detailed_skin_bars import DetailedSkinBars
@@ -10,10 +12,11 @@ from src.drawing.config import MM_PER_CM, DrawingConfig
 from src.drawing.formatting import SKIN_MARK
 from src.drawing.layers import LAYERS, SKIN_BAR
 from src.drawing.layout import bars, pillar_bottom
-from src.drawing.primitives import Drawing, Line, Text
+from src.drawing.primitives import Drawing, Line, Polyline, Text
 from src.drawing.schedule_layout import LEGEND_LAYERS
 from src.drawing.sections import section_labels, section_points
 from src.properties.steel import Steel
+from src.structural_elements.rebar import HookGeometry
 from tests.helpers import assert_approx
 
 CONFIG = DrawingConfig()
@@ -93,6 +96,28 @@ class TestBarRows:
         assert SKIN_MARK in texts, "noted (PELE)"
         legends = [item.text for item in rows.drawing.items if isinstance(item, Text)]
         assert "PELE" in legends, "block named PELE"
+
+    def test_hooks_folded_up_on_the_row(self, skinned: DetailingBeam) -> None:
+        """A hooked left end is drawn as a quarter curve and a leg bent up, with its tip length beside it"""
+        hook = HookGeometry(pin_diameter=3.15, tip_length=5.04)
+        skinned.skin_bars[0] = replace(
+            skinned.skin_bars[0], left_hook=hook, left_hook_length=6.0
+        )
+        rows = bar_rows(skinned, pillar_bottom(skinned, CONFIG), CONFIG)
+        placed = rows.skin[0]
+        paths = [
+            item
+            for item in placed.drawing.items
+            if isinstance(item, Polyline) and item.layer == SKIN_BAR
+        ]
+        assert len(paths) == 1, "one bar path"
+        tip, curve_end, curve_start, end = paths[0].points
+        assert tip[0] == curve_end[0], "a vertical leg"
+        assert tip[1] > curve_end[1] > placed.y, "folded up from the row"
+        assert curve_start[1] == end[1] == placed.y, "straight along the row"
+        assert_approx(end[0], _END, "the right end stays straight (cm)")
+        texts = [item.text for item in placed.drawing.items if isinstance(item, Text)]
+        assert "5" in texts, "the 5 cm tip is written by its leg"
 
     def test_no_skin_no_block(self, v5: DetailingBeam) -> None:
         rows = bar_rows(v5, pillar_bottom(v5, CONFIG), CONFIG)

@@ -610,11 +610,12 @@ class BeamCalculator:
     ) -> SkinReinforcement | None:
         """Chooses the beam's skin reinforcement from the coordinated interest points of all its spans, or None when the beam is low enough to omit it.
 
-        The bars run continuously over the whole beam, so one layout serves every span.
+        The bars run continuously over the whole beam, so one layout serves every span; they are anchored in the first and last pillars (see ``SkinReinforcement.anchor``).
 
         Raises:
             SkinSteelError: Propagated from ``SkinReinforcement`` if the steel is not CA-50/CA-60.
             SkinReinforcementNoRoomError: Propagated from ``SkinReinforcement`` if there is no room between the bottom and top bars.
+            SkinAnchorageError: Propagated from ``SkinReinforcement.anchor`` if the bars do not fit inside an end pillar, even with hooks.
 
         References:
             ABNT NBR 6118:2026 — Section 17.3.5.2.3
@@ -626,6 +627,10 @@ class BeamCalculator:
             return None
         skin = SkinReinforcement(structural_beam, self.label)
         skin.choose(calculators)
+        skin.anchor(
+            calculators[0].tensioned_reinforcement.stirrup_inner_width,
+            (self._beam.spans[0].start_pillar_id, self._beam.spans[-1].end_pillar_id),
+        )
         return skin
 
     def _store_reinforcement(self, calculator: RebarCalculator) -> None:

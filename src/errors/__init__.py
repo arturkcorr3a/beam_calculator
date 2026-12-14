@@ -11,6 +11,7 @@ from src.errors.anchorage import (
     AnchorageLengthError,
     ClampsDoNotFitError,
     HookDoesNotFitError,
+    SkinAnchorageError,
     SupportBarsShortError,
 )
 from src.errors.base import BeamCalculatorError
@@ -94,6 +95,7 @@ __all__ = [
     "PillarTooSmallError",
     "ReinforcementAreaExceededError",
     "SheetFitError",
+    "SkinAnchorageError",
     "SkinReinforcementNoRoomError",
     "SkinSteelError",
     "SlabDesignError",

@@ -55,8 +55,8 @@ def _skin_entry(skin: DetailedSkinBars) -> BarEntry:
         center_m=m_from_cm((skin.start + skin.end) / 2),
         start_m=m_from_cm(skin.start),
         end_m=m_from_cm(skin.end),
-        left_hook_cm=0.0,
-        right_hook_cm=0.0,
+        left_hook_cm=skin.left_hook_length,
+        right_hook_cm=skin.right_hook_length,
         total_length_cm=skin.total_length,
     )
 

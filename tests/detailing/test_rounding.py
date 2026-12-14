@@ -341,6 +341,21 @@ class TestRoundSkinBars:
         rounded = round_skin_bars(_skin(10.0, 235.0))
         assert (rounded.start, rounded.end) == (10.0, 235.0), "already whole (cm)"
 
+    def test_hooks_round_up(self) -> None:
+        hook = HookGeometry(pin_diameter=4.0, tip_length=6.4)
+        skin = replace(
+            _skin(10.0, 235.0),
+            left_hook=hook,
+            left_hook_length=5.27,
+            right_hook=hook,
+            right_hook_length=5.0,
+        )
+        rounded = round_skin_bars(skin)
+        assert (rounded.left_hook_length, rounded.right_hook_length) == (6.0, 5.0), (
+            "hook lengths round up (cm)"
+        )
+        assert rounded.left_hook == hook, "the hook geometry is kept"
+
     def test_round_detailing_rounds_skin_bars(self) -> None:
         beam = _beam()
         beam.skin_bars = [_skin(10.4, 234.6)]

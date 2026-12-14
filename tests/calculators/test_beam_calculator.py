@@ -20,7 +20,7 @@ from src.calculators.beam_calculator import BeamCalculator
 from src.checkers.beam_deformation_checker import BeamDeformationChecker
 from src.checkers.deformation_check_result import DeformationCheckResult
 from src.config import APP_CONFIG
-from src.errors import DeformationLimitExceededError
+from src.errors import DeformationLimitExceededError, SkinAnchorageError
 from src.loading.forces import LOAD_FACTOR
 from src.pavement_elements.geometry_utils import Axis
 from src.pavement_elements.pillar import Pillar
@@ -108,6 +108,10 @@ def _make_registry(widths: dict[str, float] | None = None) -> dict[str, Pillar]:
         pillar_id: Pillar(x=0.0, y=0.0, width=width, depth=30.0, id=pillar_id)
         for pillar_id, width in widths.items()
     }
+
+
+# cm, pillars wide enough to anchor straight skin bars
+_WIDE_PILLARS = {"P1": 40.0, "P2": 40.0}
 
 
 # ---------------------------------------------------------------------------
@@ -1189,7 +1193,7 @@ class TestRunIntegration:
         span = _make_span_stub(permanent_load=15.0, variable_load=5.0, length_cm=500.0)
         beam_stub = _make_beam_stub(spans=[span], beam_id="V_high", height=70.0)
 
-        BeamCalculator(beam_stub, _make_registry()).run()  # type: ignore[arg-type]
+        BeamCalculator(beam_stub, _make_registry(_WIDE_PILLARS)).run()  # type: ignore[arg-type]
 
         layout = span.skin_reinforcement.layout
         assert layout is not None, "h = 70 cm needs skin bars"
@@ -1228,11 +1232,48 @@ class TestRunIntegration:
         ]
         beam_stub = _make_beam_stub(spans=spans, beam_id="V_two", height=70.0)
 
-        BeamCalculator(beam_stub, _make_registry()).run()  # type: ignore[arg-type]
+        BeamCalculator(beam_stub, _make_registry(_WIDE_PILLARS)).run()  # type: ignore[arg-type]
 
         assert spans[0].skin_reinforcement is not None, "h = 70 cm needs skin bars"
         assert spans[0].skin_reinforcement is spans[1].skin_reinforcement, (
             "the bars run over the whole beam, so both spans share them"
+        )
+
+    def test_run_anchors_skin_bars_in_the_end_pillars(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A 70 cm high beam on 40 cm pillars anchors its skin bars straight inside both end pillars"""
+        monkeypatch.setattr(APP_CONFIG, "pavement_concrete", Concrete.C25)
+        monkeypatch.setattr(APP_CONFIG, "pavement_steel", Steel.CA50)
+        span = _make_span_stub(permanent_load=15.0, variable_load=5.0, length_cm=500.0)
+        beam_stub = _make_beam_stub(spans=[span], beam_id="V_skin", height=70.0)
+
+        BeamCalculator(beam_stub, _make_registry(_WIDE_PILLARS)).run()  # type: ignore[arg-type]
+
+        skin = span.skin_reinforcement
+        for anchorage in (skin.left_anchorage, skin.right_anchorage):
+            assert anchorage is not None, "both end pillars anchor the skin bars"
+            assert not anchorage.hooked, "40 cm pillars hold straight bars"
+            assert anchorage.necessary_length <= anchorage.available_length, (
+                "l_b,nec fits inside the pillar (cm)"
+            )
+
+    def test_run_raises_when_skin_bars_do_not_fit_in_the_end_pillar(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A 70 cm high beam on 20 cm pillars cannot anchor its skin bars, even with hooks"""
+        monkeypatch.setattr(APP_CONFIG, "pavement_concrete", Concrete.C25)
+        monkeypatch.setattr(APP_CONFIG, "pavement_steel", Steel.CA50)
+        span = _make_span_stub(permanent_load=15.0, variable_load=5.0, length_cm=500.0)
+        beam_stub = _make_beam_stub(spans=[span], beam_id="V_short", height=70.0)
+
+        with pytest.raises(SkinAnchorageError, match="Increase the pillar") as info:
+            BeamCalculator(beam_stub, _make_registry()).run()  # type: ignore[arg-type]
+
+        assert info.value.pillar_id == "P1", "the first pillar is checked first"
+        assert info.value.hooked, "the hooks fit in the 20 cm web, so they are tried"
+        assert info.value.min_pillar_width > 20.0, (
+            "the pillar must grow past its 20 cm (cm)"
         )
 
     def test_run_keeps_results_for_reading(

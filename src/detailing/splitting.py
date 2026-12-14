@@ -167,9 +167,9 @@ def _keep_sources(bar: DetailedBar) -> DetailedBar:
 def _split_skin(
     detailing: DetailingBeam, skin: DetailedSkinBars
 ) -> list[DetailedSkinBars]:
-    """Cut a span's skin bars into the fewest equal pieces of at most 12 m, from left to right
+    """Cut a beam's skin bars into the fewest equal pieces of at most 12 m, from left to right
 
-    The skin bars carry no calculated force, so consecutive pieces overlap by the construction lap, as construction bars do. The lap is taken in the poor bond zone if any row lies there. The laps are not recorded in ``lap_splices``.
+    The skin bars carry no calculated force, so consecutive pieces overlap by the construction lap, as construction bars do. The lap is taken in the poor bond zone if any row lies there. The cut lengths count the hooks: the first piece keeps the left hook and the last one the right hook. The laps are not recorded in ``lap_splices``.
 
     Raises:
         LapTooLongError: If the lap does not fit in a commercial bar.
@@ -193,11 +193,33 @@ def _split_skin(
         )
     count = ceil((skin.total_length - lap) / (MAX_BAR_LENGTH - lap))
     piece = round_up((skin.total_length + (count - 1) * lap) / count)  # cm
-    starts = [skin.start + index * (piece - lap) for index in range(count)]  # cm
+    # cm, the left hook's tip unrolled along the bar, so each piece's cut length is ``piece``
+    unrolled_start = skin.start - skin.left_hook_length
+    starts = [unrolled_start + index * (piece - lap) for index in range(count)]  # cm
     pieces = [
-        replace(skin, start=start, end=min(start + piece, skin.end)) for start in starts
+        replace(
+            skin,
+            start=start,
+            end=start + piece,
+            left_hook=None,
+            right_hook=None,
+            left_hook_length=0.0,
+            right_hook_length=0.0,
+        )
+        for start in starts
     ]
-    pieces[-1] = replace(pieces[-1], end=skin.end)
+    pieces[0] = replace(
+        pieces[0],
+        start=skin.start,
+        left_hook=skin.left_hook,
+        left_hook_length=skin.left_hook_length,
+    )
+    pieces[-1] = replace(
+        pieces[-1],
+        end=skin.end,
+        right_hook=skin.right_hook,
+        right_hook_length=skin.right_hook_length,
+    )
     log_operation(
         f"Split skin bars {skin.span_name} φ{skin.diameter_mm:g} [{skin.start:g}–{skin.end:g}] ({skin.total_length:g} cm) into "
         + ", ".join(f"[{p.start:g}–{p.end:g}]" for p in pieces)
