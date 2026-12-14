@@ -14,6 +14,7 @@ from src.properties.concrete import Concrete
 from src.properties.steel import Steel
 from src.reinforcement.clamps import Clamps
 from src.reinforcement.reinforcement import Reinforcement
+from src.reinforcement.skin_anchorage import SkinAnchorage
 from src.reinforcement.skin_reinforcement import SkinLayout
 from src.reinforcement.stirrups import StirrupZone
 from src.structural_elements.rebar import HookGeometry, Rebar
@@ -516,8 +517,25 @@ class TestBuildErrors:
             build_detailing_beam(_beam(structural_beam, [bottom_reinforcement]))
 
 
-def _skin(diameter_mm: float = 8.0, bars: int = 3) -> types.SimpleNamespace:
-    """Build a span's skin reinforcement double: rows every 10 cm in a band from 5 cm"""
+def _anchorage(available_length: float, hooked: bool = False) -> SkinAnchorage:
+    """Build a skin anchorage reaching the given length past the pillar's inner face (cm)"""
+    return SkinAnchorage(
+        hooked=hooked,
+        good_adherence=True,
+        basic_length=30.0,
+        necessary_length=available_length - 1.0,
+        available_length=available_length,
+    )
+
+
+def _skin(
+    diameter_mm: float = 8.0,
+    bars: int = 3,
+    left: SkinAnchorage | None = None,
+    right: SkinAnchorage | None = None,
+) -> types.SimpleNamespace:
+    """Build a beam's skin reinforcement double: rows every 10 cm in a band from 5 cm, anchored straight to the outer faces less the cover by default"""
+    straight = _anchorage(20.0 - RectangularBeam.nominal_covering)  # cm, 20 cm pillars
     return types.SimpleNamespace(
         steel=Steel.CA50,
         layout=SkinLayout(
@@ -527,6 +545,8 @@ def _skin(diameter_mm: float = 8.0, bars: int = 3) -> types.SimpleNamespace:
             band_start=5.0,
             band_end=5.0 + 10.0 * (bars + 1),
         ),
+        left_anchorage=left or straight,
+        right_anchorage=right or straight,
     )
 
 
@@ -554,6 +574,34 @@ class TestSkinBars:
         bars = detailing.skin_bars[0]
         assert_approx(bars.start, -10.0 + cover, "start at P1's outer face (cm)")
         assert_approx(bars.end, 510.0 - cover, "end at P3's outer face (cm)")
+
+    def test_hooked_end(self, structural_beam: RectangularBeam) -> None:
+        """A hooked left end sits 15 cm past P1's inner face (10) and gets the standard hook; the right end stays straight"""
+        skin = _skin(left=_anchorage(15.0, hooked=True))
+        detailing = build_detailing_beam(_beam(structural_beam, [], skins=(skin, skin)))
+        bars = detailing.skin_bars[0]
+        hook = Rebar.standard_hook_for(8.0, Steel.CA50)
+        assert_approx(
+            bars.start, 10.0 - 15.0, "the available length past P1's face (cm)"
+        )
+        assert bars.left_hook == hook, "standard hook on the left"
+        assert_approx(
+            bars.left_hook_length,
+            Rebar.hook_length_for(8.0, hook),
+            "left hook's extra cut length (cm)",
+        )
+        assert bars.right_hook is None, "straight right end"
+        assert_approx(
+            bars.total_length,
+            bars.straight_length + bars.left_hook_length,
+            "cut length counts the hook (cm)",
+        )
+
+    def test_unanchored_skin_raises(self, structural_beam: RectangularBeam) -> None:
+        skin = _skin()
+        skin.right_anchorage = None
+        with pytest.raises(EnginePreconditionError, match="anchored"):
+            build_detailing_beam(_beam(structural_beam, [], skins=(skin, skin)))
 
     def test_rows_and_quantity(self, structural_beam: RectangularBeam) -> None:
         """Three rows a spacing apart from the band start: 15, 25 and 35 cm; two bars each"""

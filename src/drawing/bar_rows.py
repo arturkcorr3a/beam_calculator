@@ -29,7 +29,14 @@ from src.drawing.formatting import (
     piece_label,
     text_width,
 )
-from src.drawing.geometry import HookPath, bar_path, hook_path, overlap_pairs
+from src.drawing.geometry import (
+    HookPath,
+    bar_path,
+    hook_path,
+    overlap_pairs,
+    skin_hook_path,
+    skin_path,
+)
 from src.drawing.layers import AXIS, CLAMP, DIMENSION, LAP, SKIN_BAR, TEXT
 from src.drawing.primitives import (
     Circle,
@@ -43,6 +50,7 @@ from src.drawing.primitives import (
     arc_points,
     item_points,
 )
+from src.structural_elements.rebar import HookGeometry
 
 Box = tuple[float, float, float, float]  # x min, y min, x max, y max (cm)
 
@@ -217,26 +225,14 @@ def draw_bar(
             HAlign.CENTER,
         )
     )
-    legs: list[tuple[float, float]] = []  # x and lowest y of each leg
-    for left in (True, False):
-        path = _moved(hook_path(bar, left), dy)
-        hook = bar.left_hook if left else bar.right_hook
-        if path is None or hook is None:
-            continue
-        _, curve_end, tip = path
-        leg_x = tip[0]
-        legs.append((leg_x, min(tip[1], curve_end[1])))
-        drawing.add(
-            Text(
-                (leg_x - gap if left else leg_x + gap, (curve_end[1] + tip[1]) / 2),
-                fmt_len(round(hook.tip_length)),
-                small,
-                DIMENSION,
-                HAlign.CENTER,
-                VAlign.BASELINE if left else VAlign.TOP,
-                90.0,
-            )
-        )
+    legs = _hook_tips(
+        drawing,
+        (
+            (True, _moved(hook_path(bar, True), dy), bar.left_hook),
+            (False, _moved(hook_path(bar, False), dy), bar.right_hook),
+        ),
+        config,
+    )
     label = piece_label(bar.quantity, str(bar.mark), bar.diameter_mm, bar.total_length)
     baseline = y - config.paper(_LABEL_DROP_MM)
     x = _label_x(
@@ -255,6 +251,39 @@ def draw_bar(
             )
         )
     return drawing
+
+
+def _hook_tips(
+    drawing: Drawing,
+    hooks: Iterable[tuple[bool, HookPath | None, HookGeometry | None]],
+    config: DrawingConfig,
+) -> list[tuple[float, float]]:
+    """Write each hook's tip length beside its leg and return the x and lowest y of each leg (cm)
+
+    Args:
+        hooks: Whether each hook is the left one, its axis path and its geometry; None for a missing hook.
+    """
+    small = config.paper(config.text_heights_mm.small)
+    gap = config.paper(_HOOK_TEXT_GAP_MM)
+    legs: list[tuple[float, float]] = []
+    for left, path, hook in hooks:
+        if path is None or hook is None:
+            continue
+        _, curve_end, tip = path
+        leg_x = tip[0]
+        legs.append((leg_x, min(tip[1], curve_end[1])))
+        drawing.add(
+            Text(
+                (leg_x - gap if left else leg_x + gap, (curve_end[1] + tip[1]) / 2),
+                fmt_len(round(hook.tip_length)),
+                small,
+                DIMENSION,
+                HAlign.CENTER,
+                VAlign.BASELINE if left else VAlign.TOP,
+                90.0,
+            )
+        )
+    return legs
 
 
 def _label_x(
@@ -291,18 +320,20 @@ def _label_x(
 
 
 def draw_skin(skin: DetailedSkinBars, y: float, config: DrawingConfig) -> Drawing:
-    """Return a span's skin bars drawn on a row: one straight bar, its length, label and the (PELE) mark"""
+    """Return a beam's skin bars drawn on a row: one bar, its straight length, hook tips, label and the (PELE) mark
+
+    The hooks bend horizontally into the web; on the row they are folded up (see ``skin_hook_path``).
+    """
     heights = config.text_heights_mm
     small = config.paper(heights.small)
     label_height = config.paper(heights.label)
+    gap = config.paper(_HOOK_TEXT_GAP_MM)
     middle = (skin.start + skin.end) / 2
     baseline = y - config.paper(_LABEL_DROP_MM)
-    label = piece_label(
-        skin.quantity, str(skin.mark), skin.diameter_mm, skin.total_length
-    )
-    return Drawing(
+    points, bulges = skin_path(skin, y)
+    drawing = Drawing(
         [
-            Line((skin.start, y), (skin.end, y), SKIN_BAR, skin_hover(skin)),
+            Polyline(points, bulges, SKIN_BAR, meta=skin_hover(skin)),
             Text(
                 (middle, y + config.paper(DIMENSION_TEXT_GAP_MM)),
                 fmt_len(skin.straight_length),
@@ -310,16 +341,33 @@ def draw_skin(skin: DetailedSkinBars, y: float, config: DrawingConfig) -> Drawin
                 DIMENSION,
                 HAlign.CENTER,
             ),
-            Text((middle, baseline), label, label_height, TEXT, HAlign.CENTER),
-            Text(
-                (middle, baseline - config.paper(_PAPER_MARK_DROP_MM)),
-                SKIN_MARK,
-                small,
-                TEXT,
-                HAlign.CENTER,
-            ),
         ]
     )
+    legs = _hook_tips(
+        drawing,
+        (
+            (True, skin_hook_path(skin, True, y), skin.left_hook),
+            (False, skin_hook_path(skin, False, y), skin.right_hook),
+        ),
+        config,
+    )
+    label = piece_label(
+        skin.quantity, str(skin.mark), skin.diameter_mm, skin.total_length
+    )
+    x = _label_x(
+        middle, text_width(label, label_height), baseline + label_height, legs, gap
+    )
+    drawing.add(Text((x, baseline), label, label_height, TEXT, HAlign.CENTER))
+    drawing.add(
+        Text(
+            (x, baseline - config.paper(_PAPER_MARK_DROP_MM)),
+            SKIN_MARK,
+            small,
+            TEXT,
+            HAlign.CENTER,
+        )
+    )
+    return drawing
 
 
 def draw_clamps(clamps: DetailedClamps, y: float, config: DrawingConfig) -> Drawing:

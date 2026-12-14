@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from math import ceil, floor
 from typing import TYPE_CHECKING
 
+from src.calculators.skin_anchorage_calculator import SkinAnchorageCalculator
 from src.errors import (
     EnginePreconditionError,
     SkinReinforcementNoRoomError,
@@ -15,6 +16,7 @@ from src.properties.section_properties_calculator import (
     SectionPropertiesCalculator as section,
 )
 from src.properties.steel import Steel
+from src.reinforcement.skin_anchorage import SkinAnchorage
 
 if TYPE_CHECKING:
     from src.calculators.rebar_calculator import RebarCalculator
@@ -78,6 +80,8 @@ class SkinReinforcement:
 
     Attributes:
         layout: The chosen bars; None until ``choose`` runs.
+        left_anchorage: Anchorage inside the first pillar; None until ``anchor`` runs.
+        right_anchorage: Anchorage inside the last pillar; None until ``anchor`` runs.
 
     References:
         ABNT NBR 6118:2026 — Section 17.3.5.2.3
@@ -101,6 +105,8 @@ class SkinReinforcement:
         self.beam = beam
         self.steel = beam.steel
         self.layout: SkinLayout | None = None
+        self.left_anchorage: SkinAnchorage | None = None
+        self.right_anchorage: SkinAnchorage | None = None
         self.id = id
 
     @staticmethod
@@ -169,6 +175,38 @@ class SkinReinforcement:
             f"Skin reinforcement: 2 x {self.layout.bars_per_face} φ{self.layout.diameter_mm:g} c/{self.layout.spacing:g} cm"
         )
         return self.layout
+
+    def anchor(self, stirrup_inner_width: float, pillar_ids: tuple[str, str]) -> None:
+        """Anchor the chosen bars inside the beam's first and last pillars
+
+        The bars run continuously over the intermediate pillars, so only the end ones anchor them (see ``SkinAnchorageCalculator``).
+
+        Args:
+            stirrup_inner_width: Width between the stirrup's inner faces (cm).
+            pillar_ids: The first and the last pillar of the beam.
+
+        Raises:
+            EnginePreconditionError: If the bars are not chosen yet.
+            SkinAnchorageError: Propagated from ``SkinAnchorageCalculator`` if the bars do not fit inside an end pillar, even with hooks.
+
+        References:
+            ABNT NBR 6118:2026 — Section 17.3.5.2.3
+        """
+        if self.layout is None:
+            raise EnginePreconditionError(
+                "Skin bars must be chosen before they are anchored."
+            )
+        calculator = SkinAnchorageCalculator(
+            layout=self.layout,
+            steel=self.steel,
+            required_area=self.required_area,
+            beam_height=self.beam.height,
+            stirrup_inner_width=stirrup_inner_width,
+            id=self.id,
+        )
+        supports = self.beam.supports
+        self.left_anchorage = calculator.run(supports[0], pillar_ids[0], left=True)
+        self.right_anchorage = calculator.run(supports[-1], pillar_ids[1], left=False)
 
     def _choose_for_point(self, calculator: RebarCalculator) -> SkinLayout:
         """Choose the skin bars between a point's tensioned and compressed bars"""

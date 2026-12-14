@@ -94,10 +94,13 @@ python -m pavement_ui
 - **Skin bars run over the whole beam.** Beams taller than 60 cm get their
   minimum skin bars (ABNT NBR 6118, 17.3.5.2.3), detailed, drawn and counted
   in the quantities, marked "(PELE)". One layout, the governing one among the
-  interest points of all spans, runs continuously from the outer face of the
-  first support to the outer face of the last one, less the nominal cover,
-  straight and without hooks (split with laps past 12 m); the anchorage
-  length inside the end supports is not checked.
+  interest points of all spans, runs continuously across the intermediate
+  supports (split with laps past 12 m) and is anchored only inside the first
+  and last supports, from their inner face. Straight bars are tried first;
+  if l_b,nec does not fit, the bars get a 90° hook bent horizontally into the
+  web, as long as it fits between the two faces' bars. There are no clamps:
+  when neither fits, the design stops and asks for a wider end pillar along
+  the beam.
 - **Deflection (ELS-DEF)** is checked against the visual acceptability limit
   l/250 only.
 - **One steel and one concrete class per project**, passive reinforcement only

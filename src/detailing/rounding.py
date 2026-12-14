@@ -106,11 +106,17 @@ def round_bar(beam: DetailingBeam, bar: DetailedBar) -> DetailedBar:
 
 
 def round_skin_bars(skin: DetailedSkinBars) -> DetailedSkinBars:
-    """Return a copy of a span's skin bars with whole-centimeter ends
+    """Return a copy of a beam's skin bars with whole-centimeter ends and hooks
 
-    Each end rounds inward, so the bars keep the nominal cover at the supports' outer faces.
+    Each end rounds inward, so the bars keep the end cover at the supports' outer faces. Hook lengths round up.
     """
-    return replace(skin, start=round_up(skin.start), end=round_down(skin.end))
+    return replace(
+        skin,
+        start=round_up(skin.start),
+        end=round_down(skin.end),
+        left_hook_length=round_up(skin.left_hook_length),
+        right_hook_length=round_up(skin.right_hook_length),
+    )
 
 
 def round_clamps(clamps: DetailedClamps, anchored_bar: DetailedBar) -> DetailedClamps:

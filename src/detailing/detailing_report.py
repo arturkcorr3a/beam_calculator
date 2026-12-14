@@ -95,7 +95,7 @@ def _hook(hook: HookGeometry | None, length: float) -> str:
 
 
 def _skin_bars(beam: DetailingBeam) -> list[str]:
-    """Tabulate the skin bars: mark, span, bars, row heights, extent and cut length"""
+    """Tabulate the skin bars: mark, span, bars, row heights, extent, hooks and cut length"""
     if not beam.skin_bars:
         return ["  none"]
     rows = [
@@ -106,6 +106,8 @@ def _skin_bars(beam: DetailingBeam) -> list[str]:
             ", ".join(f"{y:.1f}" for y in skin.heights),
             f"{skin.start:.1f}",
             f"{skin.end:.1f}",
+            _hook(skin.left_hook, skin.left_hook_length),
+            _hook(skin.right_hook, skin.right_hook_length),
             f"{skin.total_length:.1f}",
         ]
         for skin in beam.skin_bars
@@ -117,6 +119,8 @@ def _skin_bars(beam: DetailingBeam) -> list[str]:
         "y (cm)",
         "From (cm)",
         "To (cm)",
+        "Hook L (cm)",
+        "Hook R (cm)",
         "Length (cm)",
     ]
     return format_table(headers, rows, "  ")

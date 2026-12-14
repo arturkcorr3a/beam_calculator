@@ -9,6 +9,7 @@ from math import pi, tan
 
 from src.detailing.detailed_bar import DetailedBar
 from src.detailing.detailed_clamps import DetailedClamps
+from src.detailing.detailed_skin_bars import DetailedSkinBars
 from src.detailing.detailing_beam import DetailingBeam
 from src.detailing.span_stirrups import SpanStirrups
 from src.drawing.config import MM_PER_CM, DrawingConfig
@@ -17,6 +18,7 @@ from src.drawing.primitives import Point
 from src.errors import EnginePreconditionError
 from src.reinforcement.reinforcement import Reinforcement
 from src.reinforcement.stirrups import HOOK_TIP_RATIO, MIN_HOOK_TIP
+from src.structural_elements.rebar import HookGeometry
 
 QUARTER_BULGE = tan(pi / 8)  # bulge of a quarter circle
 
@@ -39,17 +41,52 @@ def hook_path(bar: DetailedBar, left: bool) -> HookPath | None:
         left: Whether to read the left hook; otherwise the right.
     """
     hook = bar.left_hook if left else bar.right_hook
+    end = bar.start if left else bar.end  # cm
+    return _hook_axis(hook, bar.diameter_mm, end, bar.y, left, bar.is_bottom)
+
+
+def skin_hook_path(skin: DetailedSkinBars, left: bool, y: float) -> HookPath | None:
+    """Return the curve start, the curve end and the tip of a skin hook's axis, folded into the drawing plane (cm), or None
+
+    The skin hooks bend horizontally into the web, so the elevation sees them end-on; on a bar row they are folded up, as a bottom bar's hook.
+
+    Args:
+        left: Whether to read the left hook; otherwise the right.
+        y: Height of the row the bars are drawn on (cm).
+    """
+    hook = skin.left_hook if left else skin.right_hook
+    end = skin.start if left else skin.end  # cm
+    return _hook_axis(hook, skin.diameter_mm, end, y, left, upward=True)
+
+
+def _hook_axis(
+    hook: HookGeometry | None,
+    diameter_mm: float,
+    end: float,
+    y: float,
+    left: bool,
+    upward: bool,
+) -> HookPath | None:
+    """Return the curve start, the curve end and the tip of a 90° hook's axis (cm), or None without a hook
+
+    Args:
+        diameter_mm: Bar diameter φ (mm).
+        end: The bar's end, the outer face of the leg (cm).
+        y: Height of the bar's axis (cm).
+        left: Whether the hook is on the left end; otherwise the right.
+        upward: Whether the leg points up; otherwise down.
+    """
     if hook is None:
         return None
-    diameter = bar.diameter_mm / MM_PER_CM  # cm
+    diameter = diameter_mm / MM_PER_CM  # cm
     radius = (hook.pin_diameter + diameter) / 2  # cm
     inward = 1.0 if left else -1.0
-    upward = 1.0 if bar.is_bottom else -1.0
-    leg_x = (bar.start if left else bar.end) + inward * diameter / 2  # cm
+    rise = 1.0 if upward else -1.0
+    leg_x = end + inward * diameter / 2  # cm
     return (
-        (leg_x + inward * radius, bar.y),
-        (leg_x, bar.y + upward * radius),
-        (leg_x, bar.y + upward * (radius + hook.tip_length)),
+        (leg_x + inward * radius, y),
+        (leg_x, y + rise * radius),
+        (leg_x, y + rise * (radius + hook.tip_length)),
     )
 
 
@@ -191,20 +228,50 @@ def bar_path(bar: DetailedBar) -> tuple[tuple[Point, ...], tuple[float, ...]]:
 
     From the left tip to the right tip. Without a hook, the end point is the bar's start or end. With one, the path runs through the tip, the curve end and the curve start of ``hook_path``, with a quarter-circle bulge on the vertex where the curve begins.
     """
+    return _axis_path(
+        hook_path(bar, left=True),
+        hook_path(bar, left=False),
+        (bar.start, bar.y),
+        (bar.end, bar.y),
+    )
+
+
+def skin_path(
+    skin: DetailedSkinBars, y: float
+) -> tuple[tuple[Point, ...], tuple[float, ...]]:
+    """Return the axis polyline of a skin bar drawn on a row at height y, and its bulges (cm)
+
+    As ``bar_path``, with the hooks of ``skin_hook_path``.
+    """
+    return _axis_path(
+        skin_hook_path(skin, True, y),
+        skin_hook_path(skin, False, y),
+        (skin.start, y),
+        (skin.end, y),
+    )
+
+
+def _axis_path(
+    left: HookPath | None, right: HookPath | None, start: Point, end: Point
+) -> tuple[tuple[Point, ...], tuple[float, ...]]:
+    """Return the polyline from the left tip to the right tip and its bulges (cm)
+
+    Args:
+        left: The left hook's axis, or None to start at ``start``.
+        right: The right hook's axis, or None to end at ``end``.
+    """
     points: list[Point] = []
     bulges: list[float] = []
-    left = hook_path(bar, left=True)
     if left is None:
-        points.append((bar.start, bar.y))
+        points.append(start)
         bulges.append(0.0)
     else:
         curve_start, curve_end, tip = left
         center = (curve_start[0], curve_end[1])
         points += [tip, curve_end, curve_start]
         bulges += [0.0, _quarter_bulge(curve_end, curve_start, center), 0.0]
-    right = hook_path(bar, left=False)
     if right is None:
-        points.append((bar.end, bar.y))
+        points.append(end)
         bulges.append(0.0)
     else:
         curve_start, curve_end, tip = right

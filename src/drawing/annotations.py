@@ -56,7 +56,8 @@ def skin_hover(skin: DetailedSkinBars) -> HoverInfo:
         f"{skin.mark} · {skin.quantity} {PHI}{fmt_diam(skin.diameter_mm)} "
         f"{fmt_steel(skin.steel.name)} (pele)",
         (
-            f"C = {fmt_len(skin.total_length)} cm",
+            f"C = {fmt_len(skin.total_length)} cm (reta {fmt_len(skin.straight_length)}, "
+            f"ganchos {fmt_len(skin.left_hook_length)} + {fmt_len(skin.right_hook_length)})",
             f"x = {fmt_len(skin.start)} → {fmt_len(skin.end)} · {skin.span_name}",
             f"2 faces laterais · y = {heights}",
         ),

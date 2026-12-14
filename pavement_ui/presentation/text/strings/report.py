@@ -124,12 +124,23 @@ SKIN_NOT_REQUIRED: Final = (
 )
 SKIN_TEXT: Final = (
     "Barras em cada face lateral da alma, entre as barras inferiores e as "
-    "superiores, no vão livre (PELE)."
+    "superiores, contínuas ao longo de toda a viga (PELE)."
 )
 COL_SKIN_REQ: Final = "A_s,pele,nec (cm²/face)"
 COL_SKIN_BARS: Final = "Barras por face"
 COL_SKIN_EF: Final = "A_s,pele,ef (cm²/face)"
 COL_SKIN_BAND: Final = "Faixa y (cm)"
+SKIN_ANCHORAGE_TEXT: Final = (
+    "Ancoragem nos pilares extremos, a partir da face interna: barras retas "
+    "ou, se não couberem, com gancho de 90° dobrado no plano horizontal, para "
+    "dentro da alma (A_s,calc / A_s,ef = A_s,pele,nec / A_s,pele,ef; "
+    "NBR 6118 §9.4.2.5)."
+)
+COL_PILLAR: Final = "Pilar"
+COL_BOND_ZONE: Final = "Aderência"
+COL_SKIN_AVAILABLE: Final = "Disponível (cm)"
+BOND_GOOD: Final = "boa"
+BOND_POOR: Final = "má"
 BARS: Final = "4.7 Resumo das armaduras longitudinais"
 BARS_TEXT: Final = (
     "Comprimentos da parte reta, medidos do ponto central (ponto de "

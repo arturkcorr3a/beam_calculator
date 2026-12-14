@@ -91,3 +91,39 @@ class SupportBarsShortError(AnchorageError):
         self.carried_area = carried_area
         self.share = share
         self.required_area = required_area
+
+
+class SkinAnchorageError(AnchorageError):
+    """The skin bars cannot be anchored inside an end pillar, even with hooks
+
+    Attributes:
+        pillar_id: Pillar the bars end in.
+        hooked: Whether the hooked bars were tried; hooks are skipped when they do not fit in the web width.
+        available_length: Length inside the pillar for the last bars tried (cm).
+        required_length: Necessary anchorage length of the last bars tried (cm).
+        min_pillar_width: Pillar dimension along the beam the last bars tried need (cm).
+
+    References:
+        ABNT NBR 6118:2026 — Sections 9.4.2.5 and 17.3.5.2.3
+    """
+
+    def __init__(
+        self,
+        *,
+        pillar_id: str,
+        hooked: bool,
+        available_length: float,
+        required_length: float,
+        min_pillar_width: float,
+    ) -> None:
+        bars = "hooked" if hooked else "straight"
+        super().__init__(
+            f"Skin bars cannot be anchored in end pillar {pillar_id}: the {bars} bars need "
+            f"{required_length:.2f} cm inside it, but only {available_length:.2f} cm are available. "
+            f"Increase the pillar's dimension along the beam to at least {min_pillar_width:.1f} cm."
+        )
+        self.pillar_id = pillar_id
+        self.hooked = hooked
+        self.available_length = available_length
+        self.required_length = required_length
+        self.min_pillar_width = min_pillar_width
