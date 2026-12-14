@@ -10,7 +10,12 @@ from pavement_ui.presentation.formatting.reinforcement import fmt_bar_diameter
 from pavement_ui.presentation.text.strings import results as s
 from pavement_ui.presentation.widgets.column_table_model import ColumnSpec
 
-_KIND_LABELS = {"bar": s.KIND_BAR, "clamp": s.KIND_CLAMP, "stirrup": s.KIND_STIRRUP}
+_KIND_LABELS = {
+    "bar": s.KIND_BAR,
+    "skin": s.KIND_SKIN,
+    "clamp": s.KIND_CLAMP,
+    "stirrup": s.KIND_STIRRUP,
+}
 
 STEEL_COLUMNS: tuple[ColumnSpec[SteelByDiameter], ...] = (
     ColumnSpec(s.COL_DIAMETER, lambda r: fmt_bar_diameter(r.diameter_mm), numeric=True),
